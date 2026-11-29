@@ -1,0 +1,21 @@
+{
+    "id": "default",
+    "name": "Tunas Editorial (Default)",
+    "version": "2.0.0",
+    "author": "Rasyiqi Studio",
+    "description": "Tema editorial hangat bernuansa linen, forest green, clay, dan ochre dengan polaroid stack, washi tape, dan bento mosaic.",
+    "tier": "free",
+    "preview": "/images/demo/hero-1.jpg",
+    "colors": {
+        "primary": "#1B4332",
+        "secondary": "#D95D39",
+        "accent": "#E9B44C",
+        "background": "#FBF8F1"
+    },
+    "features": [
+        "floating-pill-navbar",
+        "interactive-polaroid-stack",
+        "washi-tape-scrapbook",
+        "bento-mosaic-grid"
+    ]
+}

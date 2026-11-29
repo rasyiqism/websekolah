@@ -1,0 +1,2 @@
+./vendor/bin/pint --parallel --test
+npm run types:check

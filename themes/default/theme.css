@@ -1,0 +1,44 @@
+@import url('https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;0,9..144,800;1,9..144,600&family=Inter:wght@400;500;600;700&display=swap');
+
+.theme-linen-bg {
+    background-color: #FBF8F1;
+    color: #1F2937;
+    font-family: 'Inter', sans-serif;
+    background-image: radial-gradient(#E5DEC9 1px, transparent 1px);
+    background-size: 24px 24px;
+}
+
+.font-serif-display {
+    font-family: 'Fraunces', Georgia, serif;
+}
+
+.font-hand {
+    font-family: 'Caveat', cursive;
+}
+
+.washi-tape {
+    background: rgba(233, 180, 76, 0.55);
+    backdrop-filter: blur(2px);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.washi-tape-mint {
+    background: rgba(45, 106, 79, 0.35);
+    backdrop-filter: blur(2px);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.polaroid-shadow {
+    box-shadow:
+        0 14px 30px -10px rgba(27, 67, 50, 0.16),
+        0 4px 10px -4px rgba(0, 0, 0, 0.06);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}

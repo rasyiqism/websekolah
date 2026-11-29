@@ -1,0 +1,21 @@
+{
+    "id": "modern-academy",
+    "name": "Akademia Nusantara",
+    "version": "1.0.0",
+    "author": "Rasyiqi Studio",
+    "description": "Tema modern arsitektural bergaya Swiss Grid dengan palet Slate, Midnight Navy, Cobalt, dan Emerald.",
+    "tier": "premium",
+    "preview": "/images/demo/hero-2.jpg",
+    "colors": {
+        "primary": "#0F172A",
+        "secondary": "#2563EB",
+        "accent": "#059669",
+        "background": "#F8FAFC"
+    },
+    "features": [
+        "swiss-hairline-grid",
+        "split-carousel-hero",
+        "4-col-news-grid",
+        "mobile-first-horizontal-rail"
+    ]
+}
