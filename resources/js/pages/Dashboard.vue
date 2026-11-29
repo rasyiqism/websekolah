@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, usePage } from '@inertiajs/vue3';
-import { CalendarCheck, CheckCircle2, GraduationCap, MessageSquare, Newspaper, Settings, ShieldAlert, UserPlus, Users } from '@lucide/vue';
+import { BookOpen, CalendarCheck, CheckCircle2, GraduationCap, MessageSquare, Newspaper, Settings, ShieldAlert, UserPlus, Users, Wallet } from '@lucide/vue';
 import { computed } from 'vue';
 import { dashboard } from '@/routes';
 
@@ -33,6 +33,8 @@ const schoolName = computed(() => page.props.schoolSettings?.school_name || 'SIM
 const canManageContent = computed(() => roles.value.includes('super-admin') || roles.value.includes('operator'));
 const canManagePpdb = computed(() => roles.value.includes('super-admin') || roles.value.includes('panitia-ppdb'));
 const isTeacher = computed(() => roles.value.includes('guru') || roles.value.includes('wali-kelas'));
+const isTreasurer = computed(() => roles.value.includes('bendahara'));
+const isLibrarian = computed(() => roles.value.includes('pustakawan'));
 const isStudentOrParent = computed(() => roles.value.includes('siswa') || roles.value.includes('orang-tua'));
 const isApplicant = computed(() => roles.value.includes('calon-siswa'));
 
@@ -120,6 +122,27 @@ const statCards = computed(() => {
                     class="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3.5 text-xs font-medium transition hover:bg-accent active:scale-[0.98]"
                 >
                     <ShieldAlert class="h-3.5 w-3.5" /> BK &amp; Disiplin
+                </Link>
+                <Link
+                    v-if="isTeacher"
+                    href="/admin/academic/teacher-attendance"
+                    class="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3.5 text-xs font-medium transition hover:bg-accent active:scale-[0.98]"
+                >
+                    <CalendarCheck class="h-3.5 w-3.5" /> Presensi Guru
+                </Link>
+                <Link
+                    v-if="isTreasurer"
+                    href="/admin/finance"
+                    class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-[0.98]"
+                >
+                    <Wallet class="h-3.5 w-3.5" /> Keuangan &amp; RAB
+                </Link>
+                <Link
+                    v-if="isLibrarian"
+                    href="/admin/library"
+                    class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-[0.98]"
+                >
+                    <BookOpen class="h-3.5 w-3.5" /> Perpustakaan
                 </Link>
                 <Link
                     v-if="isStudentOrParent"

@@ -45,8 +45,10 @@ const form = useForm({
     ppdb_is_open: props.settings.ppdb_is_open ?? '1',
     module_ppdb: props.settings.module_ppdb ?? '1',
     module_finance: props.settings.module_finance ?? '1',
+    module_library: props.settings.module_library ?? '1',
     module_gallery: props.settings.module_gallery ?? '1',
     module_downloads: props.settings.module_downloads ?? '1',
+    library_fine_per_day: props.settings.library_fine_per_day ?? '1000',
     bank_name: props.settings.bank_name ?? '',
     bank_account_number: props.settings.bank_account_number ?? '',
     bank_account_holder: props.settings.bank_account_holder ?? '',
@@ -59,7 +61,7 @@ const form = useForm({
 const activeTab = ref<'general' | 'appearance' | 'finance'>('general');
 
 const activeModulesCount = computed(
-    () => [form.module_ppdb, form.module_gallery, form.module_downloads, form.module_finance].filter((v) => v === '1').length,
+    () => [form.module_ppdb, form.module_gallery, form.module_downloads, form.module_finance, form.module_library].filter((v) => v === '1').length,
 );
 
 const stats = computed<StatItem[]>(() => [
@@ -67,7 +69,7 @@ const stats = computed<StatItem[]>(() => [
     { label: 'Naungan', value: form.school_affiliation === 'kemenag' ? 'Kemenag' : 'Kemendikdasmen' },
     { label: 'Status PPDB', value: form.ppdb_is_open === '1' ? 'Dibuka' : 'Ditutup', tone: form.ppdb_is_open === '1' ? 'emerald' : 'amber' },
     { label: 'Tema Aktif', value: installedThemes.find((t) => t.id === form.active_theme)?.name ?? form.active_theme },
-    { label: 'Modul Publik', value: `${activeModulesCount.value} / 4 Aktif`, tone: 'emerald' },
+    { label: 'Modul Publik', value: `${activeModulesCount.value} / 5 Aktif`, tone: 'emerald' },
 ]);
 
 const submit = () => {
@@ -197,8 +199,7 @@ const clearCache = () => {
                     <input v-model="form.social_youtube" type="text" placeholder="URL YouTube" class="h-9 rounded-lg border bg-background px-3 text-xs" />
                     <input v-model="form.social_facebook" type="text" placeholder="URL Facebook" class="h-9 rounded-lg border bg-background px-3 text-xs" />
                     <input v-model="form.social_tiktok" type="text" placeholder="URL TikTok" class="h-9 rounded-lg border bg-background px-3 text-xs" />
-                    <input v-model="form.library_url" type="url" placeholder="URL Perpustakaan Digital / SLiMS (Opsional)" class="h-9 rounded-lg border bg-background px-3 text-xs" />
-                    <input v-model="form.cbt_lms_url" type="url" placeholder="URL CBT / LMS Sekolah (Opsional)" class="h-9 rounded-lg border bg-background px-3 text-xs" />
+                    <input v-model="form.cbt_lms_url" type="url" placeholder="URL CBT / LMS Sekolah (Opsional)" class="h-9 rounded-lg border bg-background px-3 text-xs sm:col-span-2" />
                 </div>
             </div>
         </div>
@@ -270,6 +271,17 @@ const clearCache = () => {
                             <option value="0">Nonaktif</option>
                         </select>
                     </label>
+                    <label class="flex items-center justify-between rounded border bg-card px-3 py-2">
+                        <span>Perpustakaan</span>
+                        <select v-model="form.module_library" class="bg-transparent font-semibold">
+                            <option value="1">Aktif</option>
+                            <option value="0">Nonaktif</option>
+                        </select>
+                    </label>
+                    <div class="col-span-2 flex items-center justify-between rounded border bg-card px-3 py-2">
+                        <span>Denda Perpustakaan / Hari (Rp)</span>
+                        <input v-model="form.library_fine_per_day" type="number" min="0" class="w-28 rounded border bg-background px-2 py-1 text-right font-mono text-xs" />
+                    </div>
                 </div>
             </div>
         </div>

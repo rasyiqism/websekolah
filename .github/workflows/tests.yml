@@ -47,4 +47,4 @@ jobs:
           npm run types:check
 
       - name: Run Feature Tests
-        run: php artisan test tests/Feature/PrematureAuditFixesTest.php
+        run: php artisan test tests/Feature/PrematureAuditFixesTest.php tests/Feature/AcademicFinanceLibraryExpansionTest.php

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { Link, router, usePage } from '@inertiajs/vue3';
 import {
+    BookOpen,
+    Calendar,
     CalendarCheck,
     FileDown,
+    FileText,
     Globe,
     GraduationCap,
     Image as ImageIcon,
@@ -16,6 +19,7 @@ import {
     School,
     Settings,
     ShieldAlert,
+    UserCog,
     UserPlus,
     Users,
     Wallet,
@@ -40,6 +44,7 @@ const page = usePage();
 const mobileOpen = ref(false);
 const user = computed(() => page.props.auth?.user);
 const roles = computed<string[]>(() => page.props.auth?.roles ?? []);
+const settings = computed(() => page.props.schoolSettings ?? {});
 const hasAnyRole = (allowed: string[]) => allowed.some((r) => roles.value.includes(r));
 
 interface NavGroup {
@@ -87,9 +92,12 @@ const navGroups = computed<NavGroup[]>(() => {
             { title: 'Data Guru', href: '/admin/academic/teachers', icon: GraduationCap },
         );
     }
-    if (hasAnyRole(['super-admin', 'guru', 'wali-kelas'])) {
+    if (hasAnyRole(['super-admin', 'guru', 'wali-kelas', 'operator'])) {
         academicItems.push(
-            { title: 'Presensi', href: '/admin/academic/attendance', icon: CalendarCheck },
+            { title: 'Jadwal Mengajar', href: '/admin/academic/my-schedule', icon: Calendar },
+            { title: 'Presensi Guru', href: '/admin/academic/teacher-attendance', icon: CalendarCheck },
+            { title: 'Presensi Siswa', href: '/admin/academic/attendance', icon: CalendarCheck },
+            { title: 'Izin (Guru & Siswa)', href: '/admin/academic/leaves', icon: FileText },
             { title: 'Disiplin & BK', href: '/admin/academic/discipline', icon: ShieldAlert },
         );
     }
@@ -97,17 +105,41 @@ const navGroups = computed<NavGroup[]>(() => {
         groups.push({ label: 'Akademik', items: academicItems });
     }
 
-    if (hasAnyRole(['super-admin', 'operator'])) {
+    if (hasAnyRole(['super-admin', 'bendahara', 'operator']) && settings.value.module_finance !== '0') {
         groups.push({
             label: 'Keuangan',
-            items: [{ title: 'Tagihan & SPP', href: '/admin/finance', icon: Wallet }],
+            items: [
+                { title: 'Tagihan & Biaya', href: '/admin/finance?tab=invoices', icon: Wallet },
+                { title: 'RAB & Realisasi', href: '/admin/finance?tab=rab', icon: Wallet },
+                { title: 'Laporan Keuangan', href: '/admin/finance?tab=report', icon: Wallet },
+            ],
+        });
+    }
+
+    if (hasAnyRole(['super-admin', 'pustakawan']) && settings.value.module_library !== '0') {
+        groups.push({
+            label: 'Perpustakaan',
+            items: [
+                { title: 'Katalog Buku', href: '/admin/library?tab=books', icon: BookOpen },
+                { title: 'Sirkulasi Pinjam', href: '/admin/library?tab=loans', icon: BookOpen },
+            ],
         });
     }
 
     if (hasAnyRole(['siswa', 'orang-tua', 'super-admin'])) {
+        const portalItems = [
+            { title: 'Ringkasan & Jadwal', href: '/portal?tab=overview', icon: GraduationCap },
+            { title: 'Presensi & Izin', href: '/portal?tab=attendance', icon: CalendarCheck },
+        ];
+        if (settings.value.module_finance !== '0') {
+            portalItems.push({ title: 'Keuangan & SPP', href: '/portal?tab=finance', icon: Wallet });
+        }
+        if (settings.value.module_library !== '0') {
+            portalItems.push({ title: 'Perpustakaan', href: '/portal?tab=library', icon: BookOpen });
+        }
         groups.push({
             label: 'Portal Siswa',
-            items: [{ title: 'Jadwal & SPP', href: '/portal', icon: GraduationCap }],
+            items: portalItems,
         });
     }
 
@@ -123,7 +155,10 @@ const navGroups = computed<NavGroup[]>(() => {
         systemItems.push({ title: 'App Launcher', href: '/admin/integrations', icon: Link2 });
     }
     if (hasAnyRole(['super-admin'])) {
-        systemItems.push({ title: 'Pengaturan', href: '/admin/settings', icon: Settings });
+        systemItems.push(
+            { title: 'Manajemen User', href: '/admin/users', icon: UserCog },
+            { title: 'Pengaturan', href: '/admin/settings', icon: Settings },
+        );
     }
     if (systemItems.length > 0) {
         groups.push({ label: 'Sistem', items: systemItems });
@@ -135,6 +170,16 @@ const navGroups = computed<NavGroup[]>(() => {
 const isActive = (href: string) => {
     if (href === '/dashboard') {
         return page.url === '/dashboard';
+    }
+    if (href.includes('?tab=')) {
+        const [basePath, query] = href.split('?');
+        const currentPath = page.url.split('?')[0];
+        if (currentPath !== basePath) return false;
+        const isDefaultTab = query === 'tab=overview' || query === 'tab=invoices' || query === 'tab=books';
+        if (isDefaultTab && !page.url.includes('tab=')) {
+            return true;
+        }
+        return page.url === href;
     }
     return page.url.startsWith(href);
 };

@@ -18,6 +18,8 @@ class RoleAndAdminSeeder extends Seeder
         $roles = [
             'super-admin',
             'operator',
+            'bendahara',
+            'pustakawan',
             'panitia-ppdb',
             'guru',
             'wali-kelas',
@@ -55,6 +57,18 @@ class RoleAndAdminSeeder extends Seeder
                 'email' => 'siswa@sekolah.sch.id',
                 'username' => 'siswa',
                 'role' => 'siswa',
+            ],
+            [
+                'name' => 'Bendahara Sekolah',
+                'email' => 'bendahara@sekolah.sch.id',
+                'username' => 'bendahara',
+                'role' => 'bendahara',
+            ],
+            [
+                'name' => 'Pustakawan Sekolah',
+                'email' => 'pustakawan@sekolah.sch.id',
+                'username' => 'pustakawan',
+                'role' => 'pustakawan',
             ],
         ];
 

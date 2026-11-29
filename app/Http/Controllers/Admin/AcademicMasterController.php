@@ -4,40 +4,59 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AcademicYear;
+use App\Models\LessonPeriod;
 use App\Models\Schedule;
 use App\Models\SchoolClass;
-use App\Models\Student;
+use App\Models\SchoolHoliday;
+use App\Models\Setting;
 use App\Models\Subject;
 use App\Models\Teacher;
-use App\Models\User;
-use App\Services\SpreadsheetReader;
+use App\Services\AcademicCalendar;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AcademicMasterController extends Controller
 {
     public function index(): Response
     {
+        $teachers = Teacher::query()->with('user:id,name')->get();
+        $schedules = Schedule::query()
+            ->with(['schoolClass:id,name,schedule_group', 'subject:id,name', 'teacher.user:id,name'])
+            ->orderByRaw(AcademicCalendar::dayOrderSql())
+            ->orderBy('period_start')
+            ->orderBy('start_time')
+            ->get();
+
+        $teacherJpSummary = $teachers->map(function (Teacher $teacher) use ($schedules): array {
+            $teacherSchedules = $schedules->where('teacher_id', $teacher->id);
+
+            return [
+                'teacher_id' => $teacher->id,
+                'name' => $teacher->user?->name ?? '-',
+                'total_jp' => (int) $teacherSchedules->sum('period_count'),
+                'classes_count' => $teacherSchedules->pluck('class_id')->unique()->count(),
+            ];
+        })->sortByDesc('total_jp')->values();
+
         return Inertia::render('admin/academic/Master', [
             'academicYears' => AcademicYear::query()->latest()->get(),
             'classes' => SchoolClass::query()
                 ->with(['academicYear:id,name,semester', 'homeroomTeacher.user:id,name'])
-                ->withCount('students')
+                ->withCount(['students', 'schedules'])
+                ->withSum('schedules as total_jp', 'period_count')
                 ->latest()
                 ->get(),
             'subjects' => Subject::query()->orderBy('name')->get(),
-            'schedules' => Schedule::query()
-                ->with(['schoolClass:id,name', 'subject:id,name', 'teacher.user:id,name'])
-                ->orderBy('day_of_week')
-                ->orderBy('start_time')
-                ->get(),
-            'teachers' => Teacher::query()->with('user:id,name')->get(),
+            'schedules' => $schedules,
+            'teachers' => $teachers,
+            'lessonPeriods' => LessonPeriod::query()->orderBy('group_name')->orderBy('sort_order')->orderBy('start_time')->get(),
+            'holidays' => SchoolHoliday::query()->orderByDesc('start_date')->get(),
+            'weeklyHolidays' => Setting::getAllCached()['weekly_holidays'] ?? 'jumat',
+            'teacherJpSummary' => $teacherJpSummary,
         ]);
     }
 
@@ -88,9 +107,13 @@ class AcademicMasterController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'major' => ['nullable', 'string', 'max:100'],
             'capacity' => ['required', 'integer', 'min:1'],
+            'schedule_group' => ['nullable', 'string', 'max:80'],
         ]);
 
-        SchoolClass::query()->create($validated);
+        SchoolClass::query()->create([
+            ...$validated,
+            'schedule_group' => $validated['schedule_group'] ?: 'Umum',
+        ]);
 
         return back()->with('success', 'Kelas / Rombel berhasil ditambahkan.');
     }
@@ -104,9 +127,13 @@ class AcademicMasterController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'major' => ['nullable', 'string', 'max:100'],
             'capacity' => ['required', 'integer', 'min:1'],
+            'schedule_group' => ['nullable', 'string', 'max:80'],
         ]);
 
-        $schoolClass->update($validated);
+        $schoolClass->update([
+            ...$validated,
+            'schedule_group' => $validated['schedule_group'] ?: 'Umum',
+        ]);
 
         return back()->with('success', 'Kelas / Rombel berhasil diperbarui.');
     }
@@ -159,12 +186,75 @@ class AcademicMasterController extends Controller
             'class_id' => ['required', 'exists:classes,id'],
             'subject_id' => ['required', 'exists:subjects,id'],
             'teacher_id' => ['required', 'exists:teachers,id'],
-            'day_of_week' => ['required', 'in:senin,selasa,rabu,kamis,jumat,sabtu'],
-            'start_time' => ['required'],
-            'end_time' => ['required'],
+            'day_of_week' => ['required', 'in:sabtu,ahad,senin,selasa,rabu,kamis,jumat'],
+            'period_start' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'period_count' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'start_time' => ['nullable'],
+            'end_time' => ['nullable'],
+            'room' => ['nullable', 'string', 'max:80'],
         ]);
 
-        Schedule::query()->create($validated);
+        $schoolClass = SchoolClass::query()->findOrFail($validated['class_id']);
+        $periodStart = (int) ($validated['period_start'] ?? 1);
+        $periodCount = (int) ($validated['period_count'] ?? 1);
+        $periodEnd = $periodStart + $periodCount - 1;
+
+        $startTime = $validated['start_time'] ?? null;
+        $endTime = $validated['end_time'] ?? null;
+
+        $periods = LessonPeriod::query()
+            ->where('group_name', $schoolClass->schedule_group)
+            ->where('type', 'lesson')
+            ->whereBetween('period_number', [$periodStart, $periodEnd])
+            ->orderBy('period_number')
+            ->get();
+
+        if ($periods->isNotEmpty()) {
+            if (! $startTime && ! $endTime && $periods->count() < $periodCount) {
+                return back()->withErrors([
+                    'period_count' => "Slot jam pelajaran grup '{$schoolClass->schedule_group}' belum lengkap (tersedia {$periods->count()} dari {$periodCount} JP).",
+                ]);
+            }
+            $startTime = $startTime ?: $periods->first()->start_time;
+            $endTime = $endTime ?: $periods->last()->end_time;
+        }
+
+        if (! $startTime || ! $endTime) {
+            return back()->withErrors(['start_time' => 'Jam mulai & selesai wajib diisi jika slot JP grup rombel belum diatur.']);
+        }
+
+        $classConflict = Schedule::query()
+            ->where('class_id', $validated['class_id'])
+            ->where('day_of_week', $validated['day_of_week'])
+            ->whereRaw('(period_start <= ? AND (period_start + period_count - 1) >= ?)', [$periodEnd, $periodStart])
+            ->exists();
+
+        if ($classConflict) {
+            return back()->withErrors(['period_start' => 'Bentrok jadwal: rombel ini sudah memiliki mata pelajaran pada jam pelajaran tersebut.']);
+        }
+
+        $teacherConflict = Schedule::query()
+            ->where('teacher_id', $validated['teacher_id'])
+            ->where('day_of_week', $validated['day_of_week'])
+            ->whereHas('schoolClass', fn ($q) => $q->where('academic_year_id', $schoolClass->academic_year_id))
+            ->whereRaw('(period_start <= ? AND (period_start + period_count - 1) >= ?)', [$periodEnd, $periodStart])
+            ->exists();
+
+        if ($teacherConflict) {
+            return back()->withErrors(['teacher_id' => 'Bentrok jadwal: guru ini sudah mengajar di kelas lain pada jam pelajaran tersebut.']);
+        }
+
+        Schedule::query()->create([
+            'class_id' => $validated['class_id'],
+            'subject_id' => $validated['subject_id'],
+            'teacher_id' => $validated['teacher_id'],
+            'day_of_week' => $validated['day_of_week'],
+            'period_start' => $periodStart,
+            'period_count' => $periodCount,
+            'start_time' => $startTime,
+            'end_time' => $endTime,
+            'room' => $validated['room'] ?? null,
+        ]);
 
         return back()->with('success', 'Jadwal pelajaran berhasil ditambahkan.');
     }
@@ -176,480 +266,74 @@ class AcademicMasterController extends Controller
         return back()->with('success', 'Jadwal pelajaran dihapus.');
     }
 
-    public function students(Request $request): Response
-    {
-        $query = Student::query()->with(['user:id,name,email', 'classes:id,name']);
-
-        if ($request->filled('search')) {
-            $search = $request->string('search')->toString();
-            $query->where(function ($q) use ($search): void {
-                $q->where('nis', 'like', "%{$search}%")
-                    ->orWhere('nisn', 'like', "%{$search}%")
-                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%"));
-            });
-        }
-
-        if ($request->filled('class_id')) {
-            $classFilter = $request->string('class_id')->toString();
-            if ($classFilter === 'unassigned') {
-                $query->whereDoesntHave('classes');
-            } else {
-                $query->whereHas('classes', fn ($c) => $c->where('classes.id', (int) $classFilter));
-            }
-        }
-
-        return Inertia::render('admin/academic/Students', [
-            'students' => $query->latest()->paginate(15)->withQueryString(),
-            'classes' => SchoolClass::query()->orderBy('name')->get(),
-            'filters' => $request->only(['search', 'class_id']),
-        ]);
-    }
-
-    public function bulkAssignClass(Request $request): RedirectResponse
+    public function storeLessonPeriod(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'student_ids' => ['required', 'array', 'min:1'],
-            'student_ids.*' => ['integer', 'exists:students,id'],
-            'class_id' => ['required', 'exists:classes,id'],
+            'group_name' => ['required', 'string', 'max:80'],
+            'name' => ['required', 'string', 'max:80'],
+            'period_number' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'type' => ['required', 'in:lesson,break'],
+            'start_time' => ['required'],
+            'end_time' => ['required'],
+            'sort_order' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        DB::transaction(function () use ($validated): void {
-            $students = Student::query()->whereIn('id', $validated['student_ids'])->get();
-            foreach ($students as $student) {
-                $student->classes()->sync([$validated['class_id']]);
-            }
-        });
+        $start = Carbon::parse($validated['start_time']);
+        $end = Carbon::parse($validated['end_time']);
+        $duration = max(1, (int) $start->diffInMinutes($end, false));
 
-        $count = count($validated['student_ids']);
+        LessonPeriod::query()->create([
+            'group_name' => $validated['group_name'],
+            'name' => $validated['name'],
+            'period_number' => $validated['type'] === 'lesson' ? ($validated['period_number'] ?? 1) : null,
+            'type' => $validated['type'],
+            'start_time' => $validated['start_time'],
+            'end_time' => $validated['end_time'],
+            'duration_minutes' => $duration,
+            'sort_order' => $validated['sort_order'] ?? ((int) LessonPeriod::query()->where('group_name', $validated['group_name'])->max('sort_order') + 1),
+        ]);
 
-        return back()->with('success', "{$count} siswa berhasil ditempatkan ke kelas terpilih.");
+        return back()->with('success', 'Slot jam pelajaran / istirahat berhasil ditambahkan.');
     }
 
-    public function storeStudent(Request $request): RedirectResponse
+    public function destroyLessonPeriod(LessonPeriod $lessonPeriod): RedirectResponse
+    {
+        $lessonPeriod->delete();
+
+        return back()->with('success', 'Slot jam pelajaran dihapus.');
+    }
+
+    public function storeHoliday(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'unique:users,email'],
-            'nis' => ['required', 'string', 'max:30', 'unique:students,nis'],
-            'nisn' => ['required', 'string', 'max:30', 'unique:students,nisn'],
-            'gender' => ['required', 'in:L,P'],
-            'birth_place' => ['required', 'string', 'max:100'],
-            'birth_date' => ['required', 'date'],
-            'religion' => ['required', 'string', 'max:50'],
-            'parent_name' => ['nullable', 'string', 'max:150'],
-            'parent_phone' => ['nullable', 'string', 'max:30'],
-            'class_id' => ['nullable', 'exists:classes,id'],
+            'title' => ['required', 'string', 'max:200'],
+            'start_date' => ['required', 'date'],
+            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'type' => ['required', 'in:national,religious,school'],
+            'notes' => ['nullable', 'string', 'max:255'],
         ]);
 
-        DB::transaction(function () use ($validated): void {
-            $user = User::query()->create([
-                'name' => $validated['name'],
-                'email' => $validated['email'],
-                'username' => $validated['nisn'],
-                'password' => Hash::make($validated['nisn']),
-                'email_verified_at' => now(),
-                'is_active' => true,
-            ]);
-            $user->assignRole('siswa');
+        SchoolHoliday::query()->create($validated);
 
-            $student = Student::query()->create([
-                'user_id' => $user->id,
-                'nis' => $validated['nis'],
-                'nisn' => $validated['nisn'],
-                'gender' => $validated['gender'],
-                'birth_place' => $validated['birth_place'],
-                'birth_date' => $validated['birth_date'],
-                'religion' => $validated['religion'],
-                'parent_name' => $validated['parent_name'] ?? null,
-                'parent_phone' => $validated['parent_phone'] ?? null,
-                'status' => 'aktif',
-            ]);
-
-            if (! empty($validated['class_id'])) {
-                $student->classes()->attach($validated['class_id']);
-            }
-        });
-
-        return back()->with('success', 'Data induk siswa berhasil ditambahkan.');
+        return back()->with('success', 'Hari libur berhasil ditambahkan.');
     }
 
-    public function updateStudent(Request $request, Student $student): RedirectResponse
+    public function destroyHoliday(SchoolHoliday $holiday): RedirectResponse
+    {
+        $holiday->delete();
+
+        return back()->with('success', 'Hari libur dihapus.');
+    }
+
+    public function updateWeeklyHolidays(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($student->user_id)],
-            'nis' => ['required', 'string', 'max:30', Rule::unique('students', 'nis')->ignore($student->id)],
-            'nisn' => ['required', 'string', 'max:30', Rule::unique('students', 'nisn')->ignore($student->id)],
-            'gender' => ['required', 'in:L,P'],
-            'birth_place' => ['required', 'string', 'max:100'],
-            'birth_date' => ['required', 'date'],
-            'religion' => ['required', 'string', 'max:50'],
-            'parent_name' => ['nullable', 'string', 'max:150'],
-            'parent_phone' => ['nullable', 'string', 'max:30'],
-            'status' => ['required', 'in:aktif,lulus,mutasi,drop_out'],
-            'class_id' => ['nullable', 'exists:classes,id'],
+            'days' => ['nullable', 'array'],
+            'days.*' => ['in:sabtu,ahad,senin,selasa,rabu,kamis,jumat'],
         ]);
 
-        DB::transaction(function () use ($student, $validated): void {
-            $student->user?->update([
-                'name' => $validated['name'],
-                'email' => $validated['email'],
-                'username' => $validated['nisn'],
-            ]);
+        Setting::setValue('weekly_holidays', implode(',', $validated['days'] ?? []), 'academic');
 
-            $student->update([
-                'nis' => $validated['nis'],
-                'nisn' => $validated['nisn'],
-                'gender' => $validated['gender'],
-                'birth_place' => $validated['birth_place'],
-                'birth_date' => $validated['birth_date'],
-                'religion' => $validated['religion'],
-                'parent_name' => $validated['parent_name'] ?? null,
-                'parent_phone' => $validated['parent_phone'] ?? null,
-                'status' => $validated['status'],
-            ]);
-
-            if (array_key_exists('class_id', $validated)) {
-                $student->classes()->sync($validated['class_id'] ? [$validated['class_id']] : []);
-            }
-        });
-
-        return back()->with('success', 'Data siswa berhasil diperbarui.');
-    }
-
-    public function destroyStudent(Student $student): RedirectResponse
-    {
-        DB::transaction(function () use ($student): void {
-            $user = $student->user;
-            $student->delete();
-            $user?->delete();
-        });
-
-        return back()->with('success', 'Data siswa dihapus.');
-    }
-
-    public function exportStudentsCsv(): StreamedResponse
-    {
-        $students = Student::query()->with(['user:id,name,email', 'classes:id,name'])->orderBy('nis')->get();
-
-        return response()->streamDownload(function () use ($students): void {
-            $handle = fopen('php://output', 'w');
-            fputcsv($handle, [
-                'NIS',
-                'NISN',
-                'Nama Lengkap',
-                'L/P',
-                'Tempat Lahir',
-                'Tanggal Lahir',
-                'Agama',
-                'Nama Ortu/Wali',
-                'No HP Ortu',
-                'Rombel/Kelas',
-                'Status',
-            ]);
-
-            foreach ($students as $student) {
-                fputcsv($handle, [
-                    $student->nis,
-                    $student->nisn,
-                    $student->user?->name,
-                    $student->gender,
-                    $student->birth_place,
-                    $student->birth_date?->format('Y-m-d'),
-                    $student->religion,
-                    $student->parent_name,
-                    $student->parent_phone,
-                    $student->classes->pluck('name')->join(', '),
-                    $student->status,
-                ]);
-            }
-
-            fclose($handle);
-        }, 'data-siswa-dapodik-emis-'.now()->format('Ymd').'.csv');
-    }
-
-    public function downloadStudentCsvTemplate(): StreamedResponse
-    {
-        return response()->streamDownload(function (): void {
-            $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['nis', 'nisn', 'nama', 'gender', 'tempat_lahir', 'tanggal_lahir', 'agama', 'nama_ortu', 'no_hp_ortu']);
-            fputcsv($handle, ['20260001', '0091234567', 'Ahmad Fauzi', 'L', 'Jakarta', '2011-05-14', 'Islam', 'Budi Santoso', '6281234567890']);
-            fclose($handle);
-        }, 'template-import-siswa.csv');
-    }
-
-    /**
-     * Import massal siswa dari file Excel (.xlsx) atau CSV (kompatibel ekspor Dapodik, EMIS 4.0, & template standar).
-     */
-    public function importStudentsCsv(Request $request): RedirectResponse
-    {
-        $request->validate([
-            'csv_file' => ['required', 'file', 'mimes:xlsx,csv,txt', 'max:10240'],
-            'class_id' => ['nullable', 'exists:classes,id'],
-        ]);
-
-        $uploaded = $request->file('csv_file');
-        $rows = SpreadsheetReader::readAssociative(
-            $uploaded->getRealPath(),
-            $uploaded->getClientOriginalExtension(),
-            ['nama', 'nama_lengkap', 'nama_siswa', 'nisn', 'nipd', 'nis', 'nik']
-        );
-
-        $count = 0;
-        $skipped = 0;
-        $classLookup = SchoolClass::query()->pluck('id', 'name');
-
-        DB::transaction(function () use ($rows, $request, $classLookup, &$count, &$skipped): void {
-            foreach ($rows as $row) {
-                $name = SpreadsheetReader::pick($row, ['nama', 'nama_lengkap', 'nama_siswa', 'nama_peserta_didik']);
-                $nisn = SpreadsheetReader::pick($row, ['nisn']);
-                $nis = SpreadsheetReader::pick($row, ['nipd', 'nis', 'nism', 'nis_lokal']) ?? $nisn;
-
-                if (! $name || (! $nisn && ! $nis)) {
-                    $skipped++;
-
-                    continue;
-                }
-
-                $nisn = $nisn ?? $nis;
-                $nis = $nis ?? $nisn;
-
-                if (Student::query()->where('nisn', $nisn)->orWhere('nis', $nis)->exists()) {
-                    $skipped++;
-
-                    continue;
-                }
-
-                $rawGender = strtoupper((string) SpreadsheetReader::pick($row, ['jk', 'gender', 'jenis_kelamin', 'l_p'], 'L'));
-                $gender = str_starts_with($rawGender, 'P') ? 'P' : 'L';
-                $birthPlace = SpreadsheetReader::pick($row, ['tempat_lahir'], 'Indonesia') ?? 'Indonesia';
-                $birthDate = SpreadsheetReader::normalizeDate(SpreadsheetReader::pick($row, ['tanggal_lahir', 'tgl_lahir']), '2010-01-01');
-                $religion = SpreadsheetReader::pick($row, ['agama'], 'Islam') ?? 'Islam';
-                $nik = SpreadsheetReader::pick($row, ['nik']);
-                $address = SpreadsheetReader::pick($row, ['alamat', 'alamat_jalan']);
-                $parentName = SpreadsheetReader::pick($row, ['nama_ortu', 'nama_ayah', 'nama_ibu', 'nama_wali']);
-                $parentPhone = SpreadsheetReader::pick($row, ['no_hp_ortu', 'hp', 'no_hp', 'nomor_telepon_seluler', 'telepon']);
-
-                $user = User::query()->firstOrCreate(
-                    ['email' => $nisn.'@siswa.sekolah.sch.id'],
-                    [
-                        'name' => $name,
-                        'username' => $nisn,
-                        'password' => Hash::make($nisn),
-                        'email_verified_at' => now(),
-                        'is_active' => true,
-                    ]
-                );
-                if (! $user->hasRole('siswa')) {
-                    $user->assignRole('siswa');
-                }
-
-                $student = Student::query()->create([
-                    'user_id' => $user->id,
-                    'nis' => $nis,
-                    'nisn' => $nisn,
-                    'nik' => $nik,
-                    'gender' => $gender,
-                    'birth_place' => $birthPlace,
-                    'birth_date' => $birthDate,
-                    'religion' => $religion,
-                    'address' => $address,
-                    'parent_name' => $parentName,
-                    'parent_phone' => $parentPhone,
-                    'status' => 'aktif',
-                ]);
-
-                if ($request->filled('class_id')) {
-                    $student->classes()->attach($request->integer('class_id'));
-                } else {
-                    $className = SpreadsheetReader::pick($row, ['rombel_saat_ini', 'rombel', 'kelas']);
-                    if ($className && isset($classLookup[$className])) {
-                        $student->classes()->attach($classLookup[$className]);
-                    }
-                }
-                $count++;
-            }
-        });
-
-        return back()->with('success', "{$count} data siswa berhasil diimpor ({$skipped} baris dilewati).");
-    }
-
-    public function teachers(): Response
-    {
-        return Inertia::render('admin/academic/Teachers', [
-            'teachers' => Teacher::query()->with('user:id,name,email')->latest()->paginate(15),
-        ]);
-    }
-
-    public function downloadTeacherCsvTemplate(): StreamedResponse
-    {
-        return response()->streamDownload(function (): void {
-            $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['nama', 'email', 'nip', 'nuptk', 'gender', 'no_hp', 'mapel_jurusan', 'status_kepegawaian']);
-            fputcsv($handle, ['Budi Santoso, S.Pd', 'budi.guru@sekolah.sch.id', '198501012010011001', '1234567890123456', 'L', '6281234567890', 'Matematika', 'PNS']);
-            fclose($handle);
-        }, 'template-import-guru.csv');
-    }
-
-    /**
-     * Import massal guru/GTK dari file Excel (.xlsx) atau CSV (kompatibel ekspor Dapodik, EMIS GTK, SIMPATIKA, & template standar).
-     */
-    public function importTeachersCsv(Request $request): RedirectResponse
-    {
-        $request->validate([
-            'csv_file' => ['required', 'file', 'mimes:xlsx,csv,txt', 'max:10240'],
-        ]);
-
-        $uploaded = $request->file('csv_file');
-        $rows = SpreadsheetReader::readAssociative(
-            $uploaded->getRealPath(),
-            $uploaded->getClientOriginalExtension(),
-            ['nama', 'nama_lengkap', 'nuptk', 'nip', 'status_kepegawaian', 'jk', 'jenis_kelamin']
-        );
-
-        $count = 0;
-        $skipped = 0;
-
-        DB::transaction(function () use ($rows, &$count, &$skipped): void {
-            foreach ($rows as $row) {
-                $name = SpreadsheetReader::pick($row, ['nama', 'nama_lengkap', 'nama_guru', 'nama_ptk', 'nama_gtk']);
-                if (! $name) {
-                    $skipped++;
-
-                    continue;
-                }
-
-                $nip = SpreadsheetReader::pick($row, ['nip']);
-                $nuptk = SpreadsheetReader::pick($row, ['nuptk']);
-                $identifier = $nuptk ?? $nip ?? substr(md5($name), 0, 10);
-                $email = SpreadsheetReader::pick($row, ['email', 'e_mail']) ?? "{$identifier}@guru.sekolah.sch.id";
-
-                $exists = User::query()->where('email', $email)->exists()
-                    || ($nuptk && Teacher::query()->where('nuptk', $nuptk)->exists())
-                    || ($nip && Teacher::query()->where('nip', $nip)->exists());
-
-                if ($exists) {
-                    $skipped++;
-
-                    continue;
-                }
-
-                $rawGender = strtoupper((string) SpreadsheetReader::pick($row, ['jk', 'gender', 'jenis_kelamin'], 'L'));
-                $gender = str_starts_with($rawGender, 'P') ? 'P' : 'L';
-                $phone = SpreadsheetReader::pick($row, ['no_hp', 'hp', 'nomor_telepon_seluler', 'telepon']);
-                $major = SpreadsheetReader::pick($row, ['mapel_jurusan', 'bidang_studi', 'bidang_studi_terakhir', 'mata_pelajaran', 'mapel', 'jurusan']);
-                $rawStatus = strtoupper((string) SpreadsheetReader::pick($row, ['status_kepegawaian', 'status'], 'GTT'));
-                $status = match (true) {
-                    str_contains($rawStatus, 'PNS') => 'PNS',
-                    str_contains($rawStatus, 'PPPK') => 'PPPK',
-                    str_contains($rawStatus, 'YAYASAN') || str_contains($rawStatus, 'GTY') => 'Yayasan',
-                    str_contains($rawStatus, 'STAF') || str_contains($rawStatus, 'TENAGA') => 'Staf',
-                    default => 'GTT',
-                };
-
-                $user = User::query()->create([
-                    'name' => $name,
-                    'email' => $email,
-                    'username' => $nip ?: ($nuptk ?: explode('@', $email)[0]),
-                    'password' => Hash::make($nip ?: ($nuptk ?: 'guru12345')),
-                    'email_verified_at' => now(),
-                    'is_active' => true,
-                ]);
-                $user->assignRole('guru');
-
-                Teacher::query()->create([
-                    'user_id' => $user->id,
-                    'nip' => $nip,
-                    'nuptk' => $nuptk,
-                    'gender' => $gender,
-                    'phone' => $phone,
-                    'major' => $major,
-                    'employment_status' => $status,
-                ]);
-                $count++;
-            }
-        });
-
-        return back()->with('success', "{$count} data guru berhasil diimpor ({$skipped} baris dilewati).");
-    }
-
-    public function storeTeacher(Request $request): RedirectResponse
-    {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'unique:users,email'],
-            'nip' => ['nullable', 'string', 'max:50', 'unique:teachers,nip'],
-            'nuptk' => ['nullable', 'string', 'max:50', 'unique:teachers,nuptk'],
-            'gender' => ['required', 'in:L,P'],
-            'phone' => ['nullable', 'string', 'max:30'],
-            'major' => ['nullable', 'string', 'max:100'],
-            'employment_status' => ['required', 'in:PNS,PPPK,GTT,Yayasan,Staf'],
-        ]);
-
-        DB::transaction(function () use ($validated): void {
-            $user = User::query()->create([
-                'name' => $validated['name'],
-                'email' => $validated['email'],
-                'password' => Hash::make('password'),
-                'email_verified_at' => now(),
-                'is_active' => true,
-            ]);
-            $user->assignRole('guru');
-
-            Teacher::query()->create([
-                'user_id' => $user->id,
-                'nip' => $validated['nip'] ?? null,
-                'nuptk' => $validated['nuptk'] ?? null,
-                'gender' => $validated['gender'],
-                'phone' => $validated['phone'] ?? null,
-                'major' => $validated['major'] ?? null,
-                'employment_status' => $validated['employment_status'],
-            ]);
-        });
-
-        return back()->with('success', 'Data guru & tenaga kependidikan berhasil ditambahkan.');
-    }
-
-    public function updateTeacher(Request $request, Teacher $teacher): RedirectResponse
-    {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($teacher->user_id)],
-            'nip' => ['nullable', 'string', 'max:50', Rule::unique('teachers', 'nip')->ignore($teacher->id)],
-            'nuptk' => ['nullable', 'string', 'max:50', Rule::unique('teachers', 'nuptk')->ignore($teacher->id)],
-            'gender' => ['required', 'in:L,P'],
-            'phone' => ['nullable', 'string', 'max:30'],
-            'major' => ['nullable', 'string', 'max:100'],
-            'employment_status' => ['required', 'in:PNS,PPPK,GTT,Yayasan,Staf'],
-        ]);
-
-        DB::transaction(function () use ($teacher, $validated): void {
-            $teacher->user?->update([
-                'name' => $validated['name'],
-                'email' => $validated['email'],
-            ]);
-
-            $teacher->update([
-                'nip' => $validated['nip'] ?? null,
-                'nuptk' => $validated['nuptk'] ?? null,
-                'gender' => $validated['gender'],
-                'phone' => $validated['phone'] ?? null,
-                'major' => $validated['major'] ?? null,
-                'employment_status' => $validated['employment_status'],
-            ]);
-        });
-
-        return back()->with('success', 'Data guru berhasil diperbarui.');
-    }
-
-    public function destroyTeacher(Teacher $teacher): RedirectResponse
-    {
-        DB::transaction(function () use ($teacher): void {
-            $user = $teacher->user;
-            $teacher->delete();
-            $user?->delete();
-        });
-
-        return back()->with('success', 'Data guru dihapus.');
+        return back()->with('success', 'Hari libur mingguan berhasil diperbarui.');
     }
 }

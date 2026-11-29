@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
 import { Database, ExternalLink, FileDown, FileSpreadsheet, Link2 } from '@lucide/vue';
+import { ref } from 'vue';
 import { dashboard } from '@/routes';
 
 defineOptions({
@@ -12,13 +13,17 @@ defineOptions({
     },
 });
 
-defineProps<{
+const props = defineProps<{
     affiliation: string;
     internalApps: {
         library_url: string;
         cbt_lms_url: string;
     };
 }>();
+
+const selectedAffiliation = ref<'kemendikdasmen' | 'kemenag'>(
+    props.affiliation === 'kemenag' ? 'kemenag' : 'kemendikdasmen',
+);
 
 const kemendikdasmenApps = [
     { name: 'Dapodik', desc: 'Data Pokok Pendidikan Nasional', url: 'https://dapo.kemendikdasmen.go.id/' },
@@ -48,14 +53,35 @@ const kemenagApps = [
 
         <!-- App Launcher Hairline Grid -->
         <div class="p-4 sm:p-6">
-            <div class="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <Link2 class="h-4 w-4" aria-hidden="true" />
-                <span>Aplikasi Resmi ({{ affiliation === 'kemenag' ? 'Kemenag RI' : 'Kemendikdasmen' }})</span>
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <Link2 class="h-4 w-4" aria-hidden="true" />
+                    <span>Aplikasi Resmi ({{ selectedAffiliation === 'kemenag' ? 'Kemenag RI' : 'Kemendikdasmen' }})</span>
+                </div>
+
+                <div class="inline-flex rounded-lg border bg-card p-0.5 text-xs">
+                    <button
+                        type="button"
+                        class="rounded-md px-3 py-1 font-medium transition"
+                        :class="selectedAffiliation === 'kemendikdasmen' ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'"
+                        @click="selectedAffiliation = 'kemendikdasmen'"
+                    >
+                        Kemendikdasmen
+                    </button>
+                    <button
+                        type="button"
+                        class="rounded-md px-3 py-1 font-medium transition"
+                        :class="selectedAffiliation === 'kemenag' ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'"
+                        @click="selectedAffiliation = 'kemenag'"
+                    >
+                        Kemenag RI
+                    </button>
+                </div>
             </div>
 
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <a
-                    v-for="app in affiliation === 'kemenag' ? kemenagApps : kemendikdasmenApps"
+                    v-for="app in selectedAffiliation === 'kemenag' ? kemenagApps : kemendikdasmenApps"
                     :key="app.name"
                     :href="app.url"
                     target="_blank"
@@ -134,34 +160,31 @@ const kemenagApps = [
             </div>
         </div>
 
-        <!-- Aplikasi Internal Sekolah (SLiMS / CBT / LMS) -->
+        <!-- Aplikasi Internal Sekolah (Perpustakaan Internal & CBT / LMS) -->
         <div class="p-4 sm:p-6">
             <div class="mb-4 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     <Link2 class="h-4 w-4" aria-hidden="true" />
-                    <span>Sistem Pelengkap Internal Sekolah (SLiMS &amp; CBT / LMS)</span>
+                    <span>Sistem Internal Sekolah (Perpustakaan &amp; CBT / LMS)</span>
                 </div>
                 <Link href="/admin/settings" class="text-xs font-medium text-muted-foreground hover:text-foreground hover:underline">
-                    Atur URL di Pengaturan
+                    Atur URL CBT di Pengaturan
                 </Link>
             </div>
 
-            <div v-if="internalApps.library_url || internalApps.cbt_lms_url" class="grid gap-4 sm:grid-cols-2">
-                <a
-                    v-if="internalApps.library_url"
-                    :href="internalApps.library_url"
-                    target="_blank"
-                    rel="noopener noreferrer"
+            <div class="grid gap-4 sm:grid-cols-2">
+                <Link
+                    href="/admin/library"
                     class="group flex flex-col justify-between rounded-xl border bg-card p-5 transition hover:border-foreground/40 hover:bg-muted/30"
                 >
                     <div class="flex items-center justify-between gap-2">
-                        <h2 class="text-sm font-bold">Perpustakaan Digital (SLiMS)</h2>
+                        <h2 class="text-sm font-bold">Perpustakaan Sekolah (Internal)</h2>
                         <ExternalLink class="h-4 w-4 text-muted-foreground transition group-hover:text-foreground" aria-hidden="true" />
                     </div>
                     <p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                        Katalog buku dan layanan sirkulasi perpustakaan sekolah.
+                        Katalog buku dan sirkulasi peminjaman/pengembalian perpustakaan terpadu.
                     </p>
-                </a>
+                </Link>
 
                 <a
                     v-if="internalApps.cbt_lms_url"
@@ -179,10 +202,6 @@ const kemenagApps = [
                     </p>
                 </a>
             </div>
-            <p v-else class="text-xs text-muted-foreground">
-                Belum ada tautan Perpustakaan Digital (SLiMS) atau CBT/LMS yang dikonfigurasi. Anda dapat menambahkannya melalui menu
-                <Link href="/admin/settings" class="font-medium text-foreground underline">Pengaturan Sekolah</Link>.
-            </p>
         </div>
     </div>
 </template>

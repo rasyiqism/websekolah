@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { Calendar, CalendarCheck, Printer, QrCode, Receipt, ShieldAlert, Upload, Wallet, X } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { CalendarCheck, Printer, QrCode, Receipt, ShieldAlert, Upload, Wallet } from '@lucide/vue';
+import { computed, ref, watch } from 'vue';
 import PageHeaderActions from '@/components/PageHeaderActions.vue';
 import ReceiptModal from '@/components/ReceiptModal.vue';
 import StatsRail, { type StatItem } from '@/components/StatsRail.vue';
+import PortalLeaveSection from '@/components/student/PortalLeaveSection.vue';
+import PortalLibrarySection from '@/components/student/PortalLibrarySection.vue';
+import PortalScheduleSection from '@/components/student/PortalScheduleSection.vue';
 import { dashboard } from '@/routes';
 
 defineOptions({
@@ -33,6 +36,9 @@ interface InvoiceItem {
 }
 
 const props = defineProps<{
+    initialTab?: string;
+    todayDayName?: string;
+    todayHoliday?: { is_holiday: boolean; reason: string; type: string } | null;
     student: {
         id: number;
         nis: string;
@@ -44,12 +50,23 @@ const props = defineProps<{
     schedules: Array<{
         id: number;
         day_of_week: string;
+        period_start?: number;
+        period_count?: number;
         start_time: string;
         end_time: string;
+        room?: string | null;
         subject?: { name: string };
         teacher?: { user?: { name: string } };
     }>;
-    attendances: Array<{ id: number; date: string; status: string; notes: string | null }>;
+    attendances: Array<{
+        id: number;
+        date: string;
+        period_start?: number;
+        period_count?: number;
+        status: string;
+        notes: string | null;
+        schedule?: { subject?: { name: string } } | null;
+    }>;
     invoices: InvoiceItem[];
     disciplineRecords?: Array<{
         id: number;
@@ -57,10 +74,60 @@ const props = defineProps<{
         notes: string | null;
         rule?: { name: string; type: string; points: number };
     }>;
+    leaveRequests?: Array<{
+        id: number;
+        type: string;
+        start_date: string;
+        end_date: string;
+        reason: string;
+        attachment_path: string | null;
+        status: string;
+        review_notes: string | null;
+        reviewer?: { name: string } | null;
+    }>;
+    libraryLoans?: Array<{
+        id: number;
+        loan_code: string;
+        loan_date: string;
+        due_date: string;
+        returned_at: string | null;
+        status: string;
+        fine_amount: number;
+        book?: { code: string; title: string; author: string };
+    }>;
+    libraryBooks?: Array<{
+        id: number;
+        code: string;
+        title: string;
+        author: string;
+        category: string;
+        available_stock: number;
+    }>;
 }>();
 
 const page = usePage();
 const settings = computed(() => page.props.schoolSettings ?? {});
+const activeTab = ref<'overview' | 'finance' | 'attendance' | 'library'>(
+    (['overview', 'finance', 'attendance', 'library'].includes(props.initialTab ?? '') ? props.initialTab : 'overview') as
+        | 'overview'
+        | 'finance'
+        | 'attendance'
+        | 'library',
+);
+watch(
+    () => props.initialTab,
+    (val) => {
+        if (val && ['overview', 'finance', 'attendance', 'library'].includes(val)) {
+            activeTab.value = val as typeof activeTab.value;
+        }
+    },
+);
+const switchTab = (tab: typeof activeTab.value) => {
+    activeTab.value = tab;
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', tab);
+    window.history.replaceState({}, '', url.toString());
+};
 const selectedInvoiceId = ref<number | null>(null);
 const receiptInvoice = ref<InvoiceItem | null>(null);
 
@@ -148,8 +215,8 @@ const printPage = () => window.print();
 
             <StatsRail :items="stats" />
 
-            <!-- Tagihan SPP & QRIS Statis -->
-            <div v-if="settings.module_finance !== '0'" class="bg-card p-4 sm:p-6">
+            <!-- Tab 2: Tagihan SPP & QRIS Statis -->
+            <div v-show="activeTab === 'finance'" v-if="settings.module_finance !== '0'" class="bg-card p-4 sm:p-6">
                 <div class="mb-4 flex items-center gap-2 text-sm font-bold">
                     <Wallet class="h-4 w-4 text-emerald-600" />
                     <h2>Tagihan SPP (QRIS Statis)</h2>
@@ -252,50 +319,16 @@ const printPage = () => window.print();
                 </div>
             </div>
 
-            <!-- Jadwal, Presensi & Catatan Disiplin (Swiss Hairline 3-Col) -->
-            <div class="grid flex-1 divide-y divide-border bg-card lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-                <div class="p-4 sm:p-6">
-                    <div class="mb-3 flex items-center gap-2 text-sm font-bold">
-                        <Calendar class="h-4 w-4" />
-                        <h2>Jadwal Pelajaran</h2>
-                    </div>
-                    <div v-if="schedules.length > 0" class="divide-y divide-border text-sm">
-                        <div v-for="sch in schedules" :key="sch.id" class="flex items-center justify-between py-2.5">
-                            <span class="capitalize"><strong>{{ sch.day_of_week }}</strong> &middot; {{ sch.subject?.name }}</span>
-                            <span class="font-mono text-xs text-muted-foreground">{{ sch.start_time }} - {{ sch.end_time }}</span>
-                        </div>
-                    </div>
-                    <p v-else class="text-xs text-muted-foreground">Belum ada jadwal.</p>
-                </div>
-
-                <div class="p-4 sm:p-6">
-                    <div class="mb-3 flex items-center justify-between">
-                        <div class="flex items-center gap-2 text-sm font-bold">
-                            <CalendarCheck class="h-4 w-4 text-blue-600" />
-                            <h2>Riwayat Presensi (30 Terakhir)</h2>
-                        </div>
-                        <div class="flex gap-2 font-mono text-[11px]">
-                            <span class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-700">H: {{ attendanceStats.hadir }}</span>
-                            <span class="rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-700">S: {{ attendanceStats.sakit }}</span>
-                            <span class="rounded bg-blue-500/10 px-1.5 py-0.5 text-blue-700">I: {{ attendanceStats.izin }}</span>
-                            <span class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-700">A: {{ attendanceStats.alpa }}</span>
-                        </div>
-                    </div>
-                    <div v-if="attendances.length > 0" class="max-h-60 divide-y divide-border overflow-y-auto text-xs print:max-h-none print:overflow-visible">
-                        <div v-for="att in attendances" :key="att.id" class="flex items-center justify-between py-2">
-                            <span class="font-mono">{{ att.date }}</span>
-                            <span class="font-semibold uppercase">{{ att.status }}</span>
-                        </div>
-                    </div>
-                    <p v-else class="text-xs text-muted-foreground">Belum ada catatan presensi.</p>
-                </div>
+            <!-- Tab 1: Ringkasan, Jadwal & Catatan Disiplin -->
+            <div v-show="activeTab === 'overview'" class="grid flex-1 divide-y divide-border bg-card lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+                <PortalScheduleSection :schedules="schedules" :today-day-name="todayDayName" :today-holiday="todayHoliday" />
 
                 <div class="p-4 sm:p-6">
                     <div class="mb-3 flex items-center gap-2 text-sm font-bold">
                         <ShieldAlert class="h-4 w-4 text-amber-600" />
                         <h2>Catatan Kedisiplinan & Prestasi (BK)</h2>
                     </div>
-                    <div v-if="disciplineRecords && disciplineRecords.length > 0" class="max-h-60 divide-y divide-border overflow-y-auto text-xs print:max-h-none print:overflow-visible">
+                    <div v-if="disciplineRecords && disciplineRecords.length > 0" class="max-h-80 divide-y divide-border overflow-y-auto text-xs print:max-h-none print:overflow-visible">
                         <div v-for="rec in disciplineRecords" :key="rec.id" class="flex items-center justify-between py-2">
                             <div>
                                 <p class="font-medium">{{ rec.rule?.name }}</p>
@@ -309,6 +342,47 @@ const printPage = () => window.print();
                     <p v-else class="text-xs text-muted-foreground">Belum ada catatan kedisiplinan.</p>
                 </div>
             </div>
+
+            <!-- Tab 3: Presensi & Surat Izin Self-Service -->
+            <div v-show="activeTab === 'attendance'" class="grid flex-1 divide-y divide-border bg-card lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+                <div class="p-4 sm:p-6">
+                    <div class="mb-3 flex items-center justify-between">
+                        <div class="flex items-center gap-2 text-sm font-bold">
+                            <CalendarCheck class="h-4 w-4 text-blue-600" />
+                            <h2>Riwayat Presensi (30 Terakhir)</h2>
+                        </div>
+                        <div class="flex gap-2 font-mono text-[11px]">
+                            <span class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-700">H: {{ attendanceStats.hadir }}</span>
+                            <span class="rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-700">S: {{ attendanceStats.sakit }}</span>
+                            <span class="rounded bg-blue-500/10 px-1.5 py-0.5 text-blue-700">I: {{ attendanceStats.izin }}</span>
+                            <span class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-700">A: {{ attendanceStats.alpa }}</span>
+                        </div>
+                    </div>
+                    <div v-if="attendances.length > 0" class="max-h-96 divide-y divide-border overflow-y-auto text-xs print:max-h-none print:overflow-visible">
+                        <div v-for="att in attendances" :key="att.id" class="flex items-center justify-between py-2">
+                            <div>
+                                <span class="font-mono">{{ att.date }}</span>
+                                <span class="ml-1.5 text-muted-foreground">
+                                    {{ att.schedule?.subject?.name ? `${att.schedule.subject.name} (${att.period_count ?? 1} JP)` : 'Harian' }}
+                                </span>
+                            </div>
+                            <span class="font-semibold uppercase">{{ att.status }}</span>
+                        </div>
+                    </div>
+                    <p v-else class="text-xs text-muted-foreground">Belum ada catatan presensi.</p>
+                </div>
+
+                <!-- Surat Izin Siswa -->
+                <PortalLeaveSection :student-id="student?.id" :leave-requests="leaveRequests" />
+
+                <!-- Tab 4: Perpustakaan -->
+            </div>
+            <PortalLibrarySection
+                v-show="activeTab === 'library'"
+                v-if="settings.module_library !== '0'"
+                :library-loans="libraryLoans"
+                :library-books="libraryBooks"
+            />
         </template>
     </div>
 

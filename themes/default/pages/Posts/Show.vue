@@ -3,6 +3,7 @@ import { Head, Link } from '@inertiajs/vue3';
 import { ArrowLeft, ArrowRight, Calendar, Check, Copy, Eye, Share2, User } from '@lucide/vue';
 import { ref } from 'vue';
 import DefaultLayout from '../../layouts/DefaultLayout.vue';
+import { sanitizeHtml } from '@/lib/sanitizeHtml';
 
 interface PostDetail {
     id: number;
@@ -129,7 +130,7 @@ const formatDate = (dateStr: string) => {
                     </div>
 
                     <div class="p-5 sm:p-8 lg:p-10">
-                        <div class="editorial-content text-stone-700" v-html="post.content" />
+                        <div class="editorial-content text-stone-700" v-html="sanitizeHtml(post.content)" />
                     </div>
                 </article>
 

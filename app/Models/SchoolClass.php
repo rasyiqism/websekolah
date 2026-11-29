@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Table('classes')]
-#[Fillable(['academic_year_id', 'homeroom_teacher_id', 'grade_level', 'name', 'major', 'capacity'])]
+#[Fillable(['academic_year_id', 'homeroom_teacher_id', 'grade_level', 'name', 'major', 'capacity', 'schedule_group'])]
 class SchoolClass extends Model
 {
     protected function casts(): array

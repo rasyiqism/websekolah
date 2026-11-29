@@ -2,6 +2,7 @@
 import { Head, Link } from '@inertiajs/vue3';
 import { ArrowLeft, Calendar, Eye, User } from '@lucide/vue';
 import ModernLayout from '../../layouts/ModernLayout.vue';
+import { sanitizeHtml } from '@/lib/sanitizeHtml';
 
 defineProps<{
     post: { id: number; title: string; thumbnail: string | null; content: string; views_count: number; published_at: string; category?: { name: string } | null; author?: { name: string } | null };
@@ -32,7 +33,7 @@ const formatDate = (d: string) => (d ? new Date(d).toLocaleDateString('id-ID', {
                             <span v-if="post.author" class="inline-flex items-center gap-1"><User class="w-3.5 h-3.5" aria-hidden="true" /> {{ post.author.name }}</span>
                             <span class="inline-flex items-center gap-1"><Eye class="w-3.5 h-3.5" aria-hidden="true" /> {{ post.views_count }}x</span>
                         </div>
-                        <div class="mt-6 space-y-4 text-sm sm:text-base text-slate-700 leading-relaxed" v-html="post.content" />
+                        <div class="mt-6 space-y-4 text-sm sm:text-base text-slate-700 leading-relaxed" v-html="sanitizeHtml(post.content)" />
                     </div>
                 </article>
 

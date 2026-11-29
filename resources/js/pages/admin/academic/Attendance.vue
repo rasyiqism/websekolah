@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { MessageCircle, Printer, Save, Search } from '@lucide/vue';
+import { CalendarOff, MessageCircle, Printer, Save, Search } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import AppTable, { type TableColumn } from '@/components/AppTable.vue';
 import PageHeaderActions from '@/components/PageHeaderActions.vue';
@@ -12,7 +12,7 @@ defineOptions({
     layout: {
         breadcrumbs: [
             { title: 'Dashboard', href: dashboard() },
-            { title: 'Presensi Harian', href: '/admin/academic/attendance' },
+            { title: 'Presensi Siswa', href: '/admin/academic/attendance' },
         ],
     },
 });
@@ -21,13 +21,30 @@ const props = defineProps<{
     classes: Array<{ id: number; name: string }>;
     selectedClassId: number;
     date: string;
+    dayName: string;
     month: string;
+    holiday: { is_holiday: boolean; reason: string; type: string } | null;
+    daySchedules: Array<{
+        id: number;
+        period_start: number;
+        period_count: number;
+        start_time: string;
+        end_time: string;
+        subject?: { name: string };
+        teacher?: { user?: { name: string } };
+    }>;
+    selectedScheduleId: number;
     students: Array<{ id: number; nis: string; parent_phone: string | null; user?: { name: string } }>;
     existing: Record<number, { status: string; notes: string | null }>;
-    monthlySummary: Record<number, { hadir: number; sakit: number; izin: number; alpa: number; percentage: number }>;
+    approvedLeaves: Record<number, { id: number; type: string; reason: string; attachment_path: string | null }>;
+    monthlySummary: Record<
+        number,
+        { hadir: number; sakit: number; izin: number; alpa: number; hadir_jp: number; sakit_jp: number; izin_jp: number; alpa_jp: number; percentage: number }
+    >;
 }>();
 
 const classId = ref(String(props.selectedClassId));
+const scheduleId = ref(String(props.selectedScheduleId || 0));
 const date = ref(props.date);
 const month = ref(props.month);
 const viewMode = ref<'daily' | 'monthly'>('daily');
@@ -45,20 +62,27 @@ const filteredStudents = computed(() => {
 
 const form = useForm({
     class_id: props.selectedClassId,
+    schedule_id: props.selectedScheduleId || null as number | null,
     date: props.date,
     records: props.students.map((s) => ({
         student_id: s.id,
-        status: props.existing[s.id]?.status ?? 'hadir',
-        notes: props.existing[s.id]?.notes ?? '',
+        status: props.existing[s.id]?.status ?? (props.approvedLeaves[s.id]?.type === 'sakit' ? 'sakit' : props.approvedLeaves[s.id] ? 'izin' : 'hadir'),
+        notes: props.existing[s.id]?.notes ?? (props.approvedLeaves[s.id] ? `Izin disetujui: ${props.approvedLeaves[s.id].reason}` : ''),
     })),
 });
 
 const changeFilter = () => {
-    router.get('/admin/academic/attendance', { class_id: classId.value, date: date.value, month: month.value });
+    router.get('/admin/academic/attendance', {
+        class_id: classId.value,
+        schedule_id: scheduleId.value !== '0' ? scheduleId.value : undefined,
+        date: date.value,
+        month: month.value,
+    });
 };
 
 const submit = () => {
     form.class_id = Number(classId.value);
+    form.schedule_id = scheduleId.value !== '0' ? Number(scheduleId.value) : null;
     form.date = date.value;
     form.post('/admin/academic/attendance');
 };
@@ -83,6 +107,17 @@ const dailyStats = computed(() => {
     return counts;
 });
 
+const monthlyStats = computed(() => {
+    const counts = { hadir: 0, sakit: 0, izin: 0, alpa: 0 };
+    for (const s of Object.values(props.monthlySummary)) {
+        counts.hadir += s.hadir_jp ?? s.hadir;
+        counts.sakit += s.sakit_jp ?? s.sakit;
+        counts.izin += s.izin_jp ?? s.izin;
+        counts.alpa += s.alpa_jp ?? s.alpa;
+    }
+    return counts;
+});
+
 const printReport = () => window.print();
 
 const dailyColumns: TableColumn[] = [
@@ -96,43 +131,32 @@ const dailyColumns: TableColumn[] = [
 const monthlyColumns: TableColumn[] = [
     { key: 'nis', label: 'NIS', headerClass: 'sm:pl-4', cellClass: 'font-mono text-[11px] text-muted-foreground sm:pl-4' },
     { key: 'name', label: 'Nama Siswa', cellClass: 'text-[13px] font-medium' },
-    { key: 'hadir', label: 'Hadir', align: 'center', cellClass: 'font-mono' },
-    { key: 'sakit', label: 'Sakit', align: 'center', cellClass: 'font-mono' },
-    { key: 'izin', label: 'Izin', align: 'center', cellClass: 'font-mono' },
-    { key: 'alpa', label: 'Alpa', align: 'center', cellClass: 'font-mono text-red-600' },
+    { key: 'hadir', label: 'Hadir (JP)', align: 'center', cellClass: 'font-mono' },
+    { key: 'sakit', label: 'Sakit (JP)', align: 'center', cellClass: 'font-mono' },
+    { key: 'izin', label: 'Izin (JP)', align: 'center', cellClass: 'font-mono' },
+    { key: 'alpa', label: 'Alpa (JP)', align: 'center', cellClass: 'font-mono text-red-600' },
     { key: 'percentage', label: 'Persentase', align: 'right', headerClass: 'sm:pr-4', cellClass: 'font-mono font-bold sm:pr-4' },
 ];
-
-const monthlyStats = computed(() => {
-    const counts = { hadir: 0, sakit: 0, izin: 0, alpa: 0 };
-    for (const s of Object.values(props.monthlySummary)) {
-        counts.hadir += s.hadir;
-        counts.sakit += s.sakit;
-        counts.izin += s.izin;
-        counts.alpa += s.alpa;
-    }
-    return counts;
-});
 
 const stats = computed<StatItem[]>(() => {
     const active = viewMode.value === 'monthly' ? monthlyStats.value : dailyStats.value;
     return [
         { label: 'Total Siswa Kelas', value: props.students.length },
-        { label: viewMode.value === 'monthly' ? 'Hadir (Bulan)' : 'Hadir', value: active.hadir, tone: 'emerald' },
-        { label: viewMode.value === 'monthly' ? 'Sakit (Bulan)' : 'Sakit', value: active.sakit, tone: 'amber' },
-        { label: viewMode.value === 'monthly' ? 'Izin (Bulan)' : 'Izin', value: active.izin, tone: 'amber' },
-        { label: viewMode.value === 'monthly' ? 'Alpa (Bulan)' : 'Alpa', value: active.alpa, tone: 'red' },
+        { label: viewMode.value === 'monthly' ? 'Hadir (JP)' : 'Hadir', value: active.hadir, tone: 'emerald' },
+        { label: viewMode.value === 'monthly' ? 'Sakit (JP)' : 'Sakit', value: active.sakit, tone: 'amber' },
+        { label: viewMode.value === 'monthly' ? 'Izin (JP)' : 'Izin', value: active.izin, tone: 'amber' },
+        { label: viewMode.value === 'monthly' ? 'Alpa (JP)' : 'Alpa', value: active.alpa, tone: active.alpa > 0 ? 'red' : 'default' },
     ];
 });
 </script>
 
 <template>
-    <Head title="Presensi Harian" />
+    <Head title="Presensi Siswa" />
 
     <PageHeaderActions>
         <div class="flex rounded-lg border p-0.5 text-xs">
             <button type="button" class="rounded-md px-2.5 py-1 font-medium" :class="viewMode === 'daily' ? 'bg-foreground text-background' : ''" @click="viewMode = 'daily'">
-                Input Harian
+                Input Presensi
             </button>
             <button type="button" class="rounded-md px-2.5 py-1 font-medium" :class="viewMode === 'monthly' ? 'bg-foreground text-background' : ''" @click="viewMode = 'monthly'">
                 Rekap Bulanan
@@ -162,30 +186,41 @@ const stats = computed<StatItem[]>(() => {
     <div class="flex w-full flex-1 flex-col divide-y divide-border">
         <StatsRail :items="stats" />
 
-        <div class="flex flex-col gap-2 bg-card px-4 py-3 sm:flex-row sm:items-center sm:px-6">
-            <div class="relative flex-1">
+        <div class="flex flex-wrap items-center gap-2 bg-card px-4 py-3 sm:px-6">
+            <div class="relative min-w-48 flex-1">
                 <Search class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                     v-model="searchQuery"
                     type="search"
                     placeholder="Cari nama siswa atau NIS..."
-                    class="h-9 w-full rounded-lg border border-input bg-background pr-3 pl-9 text-xs shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    class="h-9 w-full rounded-lg border border-input bg-background pr-3 pl-9 text-xs shadow-xs outline-none"
                 />
             </div>
-            <Select v-model="classId" @update:model-value="changeFilter">
-                <SelectTrigger class="h-9 min-w-44 rounded-lg bg-background text-xs">
+            <Select v-model="classId" @update:model-value="() => { scheduleId = '0'; changeFilter(); }">
+                <SelectTrigger class="h-9 min-w-36 rounded-lg bg-background text-xs">
                     <SelectValue placeholder="Pilih Kelas" />
                 </SelectTrigger>
                 <SelectContent>
                     <SelectItem v-for="c in classes" :key="c.id" :value="String(c.id)">{{ c.name }}</SelectItem>
                 </SelectContent>
             </Select>
+            <select
+                v-if="viewMode === 'daily'"
+                v-model="scheduleId"
+                class="h-9 rounded-lg border border-input bg-background px-3 text-xs shadow-xs"
+                @change="changeFilter"
+            >
+                <option value="0">Presensi Harian (Wali Kelas)</option>
+                <option v-for="sch in daySchedules" :key="sch.id" :value="String(sch.id)">
+                    JP {{ sch.period_start }}–{{ sch.period_start + sch.period_count - 1 }} ({{ sch.period_count }} JP) &middot; {{ sch.subject?.name }}
+                </option>
+            </select>
             <input
                 v-if="viewMode === 'daily'"
                 v-model="date"
                 type="date"
                 class="h-9 rounded-lg border border-input bg-background px-3 text-xs shadow-xs"
-                @change="changeFilter"
+                @change="() => { scheduleId = '0'; changeFilter(); }"
             />
             <input
                 v-else
@@ -196,9 +231,24 @@ const stats = computed<StatItem[]>(() => {
             />
         </div>
 
+        <div v-if="holiday && viewMode === 'daily'" class="flex items-center gap-2 bg-amber-500/15 px-4 py-3 text-xs font-medium text-amber-800 sm:px-6">
+            <CalendarOff class="h-4 w-4 shrink-0" />
+            <span>Tanggal ini ({{ dayName.toUpperCase() }}) ditandai sebagai <strong>{{ holiday.reason }}</strong>.</span>
+        </div>
+
         <template v-if="students.length > 0">
             <AppTable v-if="viewMode === 'daily'" :columns="dailyColumns" :items="filteredStudents">
-                <template #cell-name="{ item }">{{ item.user?.name }}</template>
+                <template #cell-name="{ item }">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span>{{ item.user?.name }}</span>
+                        <span
+                            v-if="approvedLeaves[item.id]"
+                            class="rounded bg-blue-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-blue-700"
+                        >
+                            Surat {{ approvedLeaves[item.id].type }}
+                        </span>
+                    </div>
+                </template>
                 <template #cell-status="{ item, index }">
                     <select v-model="form.records[studentIndexById.get(item.id) ?? index].status" class="h-7 rounded-md border bg-background px-2 text-xs">
                         <option value="hadir">Hadir</option>
@@ -231,18 +281,16 @@ const stats = computed<StatItem[]>(() => {
                     </div>
                 </template>
                 <template #cell-name="{ item }">{{ item.user?.name }}</template>
-                <template #cell-hadir="{ item }">{{ monthlySummary[item.id]?.hadir ?? 0 }}</template>
-                <template #cell-sakit="{ item }">{{ monthlySummary[item.id]?.sakit ?? 0 }}</template>
-                <template #cell-izin="{ item }">{{ monthlySummary[item.id]?.izin ?? 0 }}</template>
-                <template #cell-alpa="{ item }">{{ monthlySummary[item.id]?.alpa ?? 0 }}</template>
+                <template #cell-hadir="{ item }">{{ monthlySummary[item.id]?.hadir_jp ?? monthlySummary[item.id]?.hadir ?? 0 }}</template>
+                <template #cell-sakit="{ item }">{{ monthlySummary[item.id]?.sakit_jp ?? monthlySummary[item.id]?.sakit ?? 0 }}</template>
+                <template #cell-izin="{ item }">{{ monthlySummary[item.id]?.izin_jp ?? monthlySummary[item.id]?.izin ?? 0 }}</template>
+                <template #cell-alpa="{ item }">{{ monthlySummary[item.id]?.alpa_jp ?? monthlySummary[item.id]?.alpa ?? 0 }}</template>
                 <template #cell-percentage="{ item }">{{ monthlySummary[item.id]?.percentage ?? 100 }}%</template>
             </AppTable>
         </template>
-        <div v-else class="bg-card p-8 text-center text-sm text-muted-foreground">
-            <p>Belum ada siswa terdaftar pada kelas ini.</p>
-            <Link href="/admin/academic/students?class_id=unassigned" class="mt-2 inline-block text-xs font-medium text-foreground underline">
-                Tempatkan siswa ke kelas di menu Data Siswa
-            </Link>
+        <div v-else class="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center text-sm text-muted-foreground">
+            <p>Belum ada siswa di kelas yang dipilih.</p>
+            <Link href="/admin/academic/students" class="text-xs font-semibold text-foreground underline">Kelola Data Induk Siswa</Link>
         </div>
     </div>
 </template>

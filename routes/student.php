@@ -9,4 +9,5 @@ Route::middleware(['auth', 'verified', 'role:siswa|orang-tua|super-admin'])
     ->group(function () {
         Route::get('/', [PortalController::class, 'index'])->name('index');
         Route::post('/invoices/{invoice}/pay', [PortalController::class, 'uploadPaymentProof'])->name('invoices.pay');
+        Route::post('/leave-requests', [PortalController::class, 'storeLeaveRequest'])->name('leave-requests.store');
     });

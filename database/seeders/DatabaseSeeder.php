@@ -19,6 +19,7 @@ class DatabaseSeeder extends Seeder
             CmsDemoSeeder::class,
             PpdbDemoSeeder::class,
             AcademicAndFinanceDemoSeeder::class,
+            ExpansionModulesDemoSeeder::class,
             FeedbackDemoSeeder::class,
         ]);
     }

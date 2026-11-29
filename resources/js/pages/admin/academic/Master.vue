@@ -2,6 +2,7 @@
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { Check, Pencil, Plus, Search, Trash2 } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import MasterPeriodsHolidaysTab from '@/components/admin/academic/MasterPeriodsHolidaysTab.vue';
 import AppModal from '@/components/AppModal.vue';
 import AppTable, { type TableColumn } from '@/components/AppTable.vue';
 import PageHeaderActions from '@/components/PageHeaderActions.vue';
@@ -27,7 +28,10 @@ const props = defineProps<{
         grade_level: string;
         major: string | null;
         capacity?: number;
+        schedule_group?: string;
         students_count: number;
+        schedules_count?: number;
+        total_jp?: number | null;
         academic_year?: { id?: number; name: string; semester: string };
         homeroom_teacher?: { id?: number; user?: { name: string } };
     }>;
@@ -35,16 +39,44 @@ const props = defineProps<{
     schedules: Array<{
         id: number;
         day_of_week: string;
+        period_start: number;
+        period_count: number;
         start_time: string;
         end_time: string;
+        room?: string | null;
         school_class?: { name: string };
         subject?: { name: string };
         teacher?: { user?: { name: string } };
     }>;
     teachers: Array<{ id: number; user?: { name: string } }>;
+    lessonPeriods?: Array<{
+        id: number;
+        group_name: string;
+        name: string;
+        period_number: number | null;
+        type: 'lesson' | 'break';
+        start_time: string;
+        end_time: string;
+        duration_minutes: number;
+    }>;
+    holidays?: Array<{
+        id: number;
+        title: string;
+        start_date: string;
+        end_date: string;
+        type: string;
+        notes: string | null;
+    }>;
+    weeklyHolidays?: string;
+    teacherJpSummary?: Array<{
+        teacher_id: number;
+        name: string;
+        total_jp: number;
+        classes_count: number;
+    }>;
 }>();
 
-const activeTab = ref<'classes' | 'subjects' | 'schedules' | 'years'>('classes');
+const activeTab = ref<'classes' | 'subjects' | 'schedules' | 'periods' | 'teacher_jp' | 'years'>('classes');
 const showAllYears = ref(false);
 const showCreateModal = ref(false);
 const editingClassId = ref<number | null>(null);
@@ -89,8 +121,10 @@ const filteredYears = computed(() => {
 const classColumns: TableColumn[] = [
     { key: 'name', label: 'Rombel', headerClass: 'sm:pl-4', cellClass: 'text-[13px] font-semibold sm:pl-4' },
     { key: 'grade_level', label: 'Tingkat', cellClass: 'font-mono text-[11px]' },
+    { key: 'schedule_group', label: 'Grup Jam', cellClass: 'text-xs text-muted-foreground' },
     { key: 'academic_year', label: 'Tahun Ajaran', cellClass: 'font-mono text-[11px] text-muted-foreground' },
     { key: 'homeroom', label: 'Wali Kelas' },
+    { key: 'total_jp', label: 'Total JP', align: 'center', cellClass: 'font-mono text-xs' },
     { key: 'students_count', label: 'Siswa', align: 'center', cellClass: 'font-mono font-semibold' },
     { key: 'actions', label: 'Aksi', align: 'right', headerClass: 'sm:pr-4', cellClass: 'sm:pr-4' },
 ];
@@ -127,15 +161,19 @@ const classForm = useForm({
     name: '',
     major: 'Umum',
     capacity: 36,
+    schedule_group: 'Umum',
 });
 const subjectForm = useForm({ code: '', name: '', group_type: 'wajib', passing_grade: 75 });
 const scheduleForm = useForm({
     class_id: props.classes[0]?.id ?? '',
     subject_id: props.subjects[0]?.id ?? '',
     teacher_id: props.teachers[0]?.id ?? '',
-    day_of_week: 'senin',
-    start_time: '07:30',
-    end_time: '09:00',
+    day_of_week: 'sabtu',
+    period_start: 1,
+    period_count: 2,
+    start_time: '',
+    end_time: '',
+    room: '',
 });
 
 const modalTitle = computed(() => {
@@ -161,6 +199,7 @@ const openEditClass = (item: (typeof props.classes)[number]) => {
     classForm.name = item.name;
     classForm.major = item.major ?? 'Umum';
     classForm.capacity = item.capacity ?? 36;
+    classForm.schedule_group = item.schedule_group ?? 'Umum';
     showCreateModal.value = true;
 };
 
@@ -240,12 +279,14 @@ const submitYear = () => {
     <Head title="Master Akademik" />
 
     <PageHeaderActions>
-        <div class="flex rounded-lg border p-0.5 text-xs">
+        <div class="flex flex-wrap rounded-lg border p-0.5 text-xs">
             <button
                 v-for="tab in [
                     { id: 'classes', label: 'Kelas' },
                     { id: 'subjects', label: 'Mapel' },
                     { id: 'schedules', label: 'Jadwal' },
+                    { id: 'periods', label: 'Jam & Libur' },
+                    { id: 'teacher_jp', label: 'JP Guru' },
                     { id: 'years', label: 'Tahun' },
                 ]"
                 :key="tab.id"
@@ -258,6 +299,7 @@ const submitYear = () => {
             </button>
         </div>
         <button
+            v-if="activeTab !== 'periods' && activeTab !== 'teacher_jp'"
             type="button"
             class="inline-flex h-8 items-center gap-1 rounded-lg bg-foreground px-3 text-xs font-medium text-background"
             @click="openCreateModal"
@@ -290,8 +332,10 @@ const submitYear = () => {
         </div>
 
         <AppTable v-if="activeTab === 'classes'" :columns="classColumns" :items="filteredClasses" empty-text="Belum ada kelas.">
+            <template #cell-schedule_group="{ item }">{{ item.schedule_group || 'Umum' }}</template>
             <template #cell-academic_year="{ item }">{{ item.academic_year?.name }} ({{ item.academic_year?.semester }})</template>
             <template #cell-homeroom="{ item }">{{ item.homeroom_teacher?.user?.name || '-' }}</template>
+            <template #cell-total_jp="{ item }">{{ item.total_jp ?? 0 }} JP</template>
             <template #cell-students_count="{ item }">
                 <span :class="item.students_count === 0 ? 'text-amber-600' : ''">{{ item.students_count }}</span>
             </template>
@@ -344,7 +388,10 @@ const submitYear = () => {
             <template #cell-day_of_week="{ item }">
                 <span class="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-primary">{{ item.day_of_week }}</span>
             </template>
-            <template #cell-time="{ item }">{{ item.start_time }} - {{ item.end_time }}</template>
+            <template #cell-time="{ item }">
+                <span class="font-semibold text-foreground">JP {{ item.period_start }}–{{ item.period_start + item.period_count - 1 }}</span>
+                <span class="ml-1">({{ item.start_time }} - {{ item.end_time }})</span>
+            </template>
             <template #cell-school_class="{ item }">{{ item.school_class?.name || '-' }}</template>
             <template #cell-subject="{ item }">{{ item.subject?.name || '-' }}</template>
             <template #cell-teacher="{ item }">{{ item.teacher?.user?.name || '-' }}</template>
@@ -359,6 +406,31 @@ const submitYear = () => {
                 </button>
             </template>
         </AppTable>
+
+        <!-- Tab Jam Pelajaran Dinamis & Hari Libur -->
+        <MasterPeriodsHolidaysTab
+            v-else-if="activeTab === 'periods'"
+            :lesson-periods="lessonPeriods"
+            :holidays="holidays"
+            :weekly-holidays="weeklyHolidays"
+        />
+
+        <!-- Tab Rekap JP Guru -->
+        <div v-else-if="activeTab === 'teacher_jp'" class="p-4 sm:p-6">
+            <h2 class="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Rekap Beban Jam Mengajar Guru (Mingguan)</h2>
+            <div v-if="teacherJpSummary && teacherJpSummary.length > 0" class="divide-y divide-border overflow-hidden rounded-xl border bg-card text-sm">
+                <div v-for="row in teacherJpSummary" :key="row.teacher_id" class="flex items-center justify-between px-4 py-2.5">
+                    <div>
+                        <p class="font-medium">{{ row.name }}</p>
+                        <p class="text-xs text-muted-foreground">{{ row.classes_count }} Rombel diampu</p>
+                    </div>
+                    <span class="rounded bg-emerald-500/15 px-2.5 py-1 font-mono text-xs font-bold text-emerald-700">
+                        {{ row.total_jp }} JP / Minggu
+                    </span>
+                </div>
+            </div>
+            <p v-else class="text-xs text-muted-foreground">Belum ada jadwal mengajar guru.</p>
+        </div>
 
         <AppTable v-else :columns="yearColumns" :items="filteredYears" empty-text="Belum ada tahun ajaran.">
             <template #cell-status="{ item }">
@@ -399,8 +471,9 @@ const submitYear = () => {
             <select v-model="classForm.academic_year_id" required class="h-9 rounded-lg border bg-background px-3 text-sm sm:col-span-2">
                 <option v-for="y in academicYears" :key="y.id" :value="y.id">{{ y.name }} ({{ y.semester }})</option>
             </select>
-            <input v-model="classForm.grade_level" type="text" placeholder="Tingkat (10/XI/7)" required class="h-9 rounded-lg border bg-background px-3 text-sm" />
-            <input v-model="classForm.name" type="text" placeholder="Nama Rombel (X-A)" required class="h-9 rounded-lg border bg-background px-3 text-sm" />
+            <input v-model="classForm.grade_level" type="text" placeholder="Tingkat (1/10/XI)" required class="h-9 rounded-lg border bg-background px-3 text-sm" />
+            <input v-model="classForm.name" type="text" placeholder="Nama Rombel (1A / X-A)" required class="h-9 rounded-lg border bg-background px-3 text-sm" />
+            <input v-model="classForm.schedule_group" type="text" placeholder="Grup Jam (Umum / Kelas 1-2 / Kelas 3-6)" class="h-9 rounded-lg border bg-background px-3 text-sm sm:col-span-2" />
             <select v-model="classForm.homeroom_teacher_id" class="h-9 rounded-lg border bg-background px-3 text-sm sm:col-span-2">
                 <option value="">-- Wali Kelas (Opsional) --</option>
                 <option v-for="t in teachers" :key="t.id" :value="t.id">{{ t.user?.name }}</option>
@@ -423,7 +496,7 @@ const submitYear = () => {
 
         <form v-else-if="activeTab === 'schedules'" class="grid gap-3 sm:grid-cols-2" @submit.prevent="submitSchedule">
             <select v-model="scheduleForm.class_id" required class="h-9 rounded-lg border bg-background px-3 text-sm">
-                <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }}</option>
+                <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }} ({{ c.schedule_group || 'Umum' }})</option>
             </select>
             <select v-model="scheduleForm.subject_id" required class="h-9 rounded-lg border bg-background px-3 text-sm">
                 <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.name }}</option>
@@ -432,15 +505,28 @@ const submitYear = () => {
                 <option v-for="t in teachers" :key="t.id" :value="t.id">{{ t.user?.name }}</option>
             </select>
             <select v-model="scheduleForm.day_of_week" class="h-9 rounded-lg border bg-background px-3 text-sm">
+                <option value="sabtu">Sabtu</option>
+                <option value="ahad">Ahad</option>
                 <option value="senin">Senin</option>
                 <option value="selasa">Selasa</option>
                 <option value="rabu">Rabu</option>
                 <option value="kamis">Kamis</option>
                 <option value="jumat">Jumat</option>
-                <option value="sabtu">Sabtu</option>
             </select>
-            <input v-model="scheduleForm.start_time" type="time" required class="h-9 rounded-lg border bg-background px-3 text-sm" />
-            <input v-model="scheduleForm.end_time" type="time" required class="h-9 rounded-lg border bg-background px-3 text-sm" />
+            <div>
+                <label class="mb-1 block text-[11px] text-muted-foreground">Mulai JP Ke-</label>
+                <input v-model="scheduleForm.period_start" type="number" min="1" max="20" required class="h-9 w-full rounded-lg border bg-background px-3 font-mono text-sm" />
+            </div>
+            <div>
+                <label class="mb-1 block text-[11px] text-muted-foreground">Jumlah JP (mis. 2 atau 3 JP)</label>
+                <input v-model="scheduleForm.period_count" type="number" min="1" max="10" required class="h-9 w-full rounded-lg border bg-background px-3 font-mono text-sm" />
+            </div>
+            <input v-model="scheduleForm.start_time" type="time" placeholder="Opsional jika slot JP ada" class="h-9 rounded-lg border bg-background px-3 text-sm" />
+            <input v-model="scheduleForm.end_time" type="time" placeholder="Opsional jika slot JP ada" class="h-9 rounded-lg border bg-background px-3 text-sm" />
+            <input v-model="scheduleForm.room" type="text" placeholder="Ruang (Opsional)" class="h-9 rounded-lg border bg-background px-3 text-sm sm:col-span-2" />
+            <p v-if="scheduleForm.errors.period_start || scheduleForm.errors.teacher_id || scheduleForm.errors.start_time" class="text-xs text-destructive sm:col-span-2">
+                {{ scheduleForm.errors.period_start || scheduleForm.errors.teacher_id || scheduleForm.errors.start_time }}
+            </p>
             <div class="flex justify-end gap-2 pt-2 sm:col-span-2">
                 <button type="button" class="h-9 rounded-lg border px-4 text-xs font-medium" @click="showCreateModal = false">Batal</button>
                 <button type="submit" :disabled="scheduleForm.processing" class="h-9 rounded-lg bg-foreground px-4 text-xs font-medium text-background">Simpan</button>

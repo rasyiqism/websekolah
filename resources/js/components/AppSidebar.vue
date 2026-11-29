@@ -5,6 +5,7 @@ import {
     Calendar,
     CalendarCheck,
     FileDown,
+    FileText,
     Globe,
     GraduationCap,
     Image as ImageIcon,
@@ -65,14 +66,22 @@ const mainNavItems = computed<NavItem[]>(() => {
             { title: 'Data Induk Siswa', href: '/admin/academic/students', icon: Users },
             { title: 'Data Induk Guru', href: '/admin/academic/teachers', icon: GraduationCap },
         );
-        if (settings.value.module_finance !== '0') {
-            items.push({ title: 'Keuangan & SPP', href: '/admin/finance', icon: Wallet });
-        }
     }
 
-    if (hasAnyRole(['super-admin', 'guru', 'wali-kelas'])) {
+    if (hasAnyRole(['super-admin', 'bendahara', 'operator']) && settings.value.module_finance !== '0') {
+        items.push({ title: 'Keuangan & RAB', href: '/admin/finance', icon: Wallet });
+    }
+
+    if (hasAnyRole(['super-admin', 'pustakawan']) && settings.value.module_library !== '0') {
+        items.push({ title: 'Perpustakaan', href: '/admin/library', icon: BookOpen });
+    }
+
+    if (hasAnyRole(['super-admin', 'guru', 'wali-kelas', 'operator'])) {
         items.push(
-            { title: 'Presensi Harian', href: '/admin/academic/attendance', icon: CalendarCheck },
+            { title: 'Jadwal Mengajar', href: '/admin/academic/my-schedule', icon: Calendar },
+            { title: 'Presensi Guru', href: '/admin/academic/teacher-attendance', icon: CalendarCheck },
+            { title: 'Presensi Siswa', href: '/admin/academic/attendance', icon: CalendarCheck },
+            { title: 'Izin (Guru & Siswa)', href: '/admin/academic/leaves', icon: FileText },
             { title: 'BK & Poin Disiplin', href: '/admin/academic/discipline', icon: ShieldAlert },
         );
     }
@@ -89,7 +98,16 @@ const mainNavItems = computed<NavItem[]>(() => {
     }
 
     if (hasAnyRole(['siswa', 'orang-tua', 'super-admin'])) {
-        items.push({ title: 'Portal Siswa & SPP', href: '/portal', icon: GraduationCap });
+        items.push(
+            { title: 'Portal: Ringkasan & Jadwal', href: '/portal?tab=overview', icon: GraduationCap },
+            { title: 'Portal: Presensi & Izin', href: '/portal?tab=attendance', icon: CalendarCheck },
+        );
+        if (settings.value.module_finance !== '0') {
+            items.push({ title: 'Portal: Keuangan & SPP', href: '/portal?tab=finance', icon: Wallet });
+        }
+        if (settings.value.module_library !== '0') {
+            items.push({ title: 'Portal: Perpustakaan', href: '/portal?tab=library', icon: BookOpen });
+        }
     }
 
     if (hasAnyRole(['calon-siswa'])) {

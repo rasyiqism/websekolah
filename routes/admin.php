@@ -11,10 +11,15 @@ use App\Http\Controllers\Admin\FeedbackController;
 use App\Http\Controllers\Admin\FinanceController;
 use App\Http\Controllers\Admin\GalleryController;
 use App\Http\Controllers\Admin\IntegrationController;
+use App\Http\Controllers\Admin\LeaveRequestController;
+use App\Http\Controllers\Admin\LibraryController;
 use App\Http\Controllers\Admin\PostController;
 use App\Http\Controllers\Admin\PpdbAdminController;
 use App\Http\Controllers\Admin\SchoolProfileController;
 use App\Http\Controllers\Admin\SchoolSettingController;
+use App\Http\Controllers\Admin\StudentManagementController;
+use App\Http\Controllers\Admin\TeacherAttendanceController;
+use App\Http\Controllers\Admin\TeacherManagementController;
 use App\Http\Controllers\Admin\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -92,27 +97,41 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('schedules', [AcademicMasterController::class, 'storeSchedule'])->name('schedules.store');
             Route::delete('schedules/{schedule}', [AcademicMasterController::class, 'destroySchedule'])->name('schedules.destroy');
 
-            Route::get('students', [AcademicMasterController::class, 'students'])->name('students');
-            Route::post('students', [AcademicMasterController::class, 'storeStudent'])->name('students.store');
-            Route::put('students/{student}', [AcademicMasterController::class, 'updateStudent'])->name('students.update');
-            Route::delete('students/{student}', [AcademicMasterController::class, 'destroyStudent'])->name('students.destroy');
-            Route::get('students/export', [AcademicMasterController::class, 'exportStudentsCsv'])->name('students.export');
-            Route::get('students/template', [AcademicMasterController::class, 'downloadStudentCsvTemplate'])->name('students.template');
-            Route::post('students/import', [AcademicMasterController::class, 'importStudentsCsv'])->name('students.import');
-            Route::post('students/bulk-assign-class', [AcademicMasterController::class, 'bulkAssignClass'])->name('students.bulk-assign-class');
+            Route::post('lesson-periods', [AcademicMasterController::class, 'storeLessonPeriod'])->name('lesson-periods.store');
+            Route::delete('lesson-periods/{lessonPeriod}', [AcademicMasterController::class, 'destroyLessonPeriod'])->name('lesson-periods.destroy');
+            Route::post('holidays', [AcademicMasterController::class, 'storeHoliday'])->name('holidays.store');
+            Route::delete('holidays/{holiday}', [AcademicMasterController::class, 'destroyHoliday'])->name('holidays.destroy');
+            Route::post('weekly-holidays', [AcademicMasterController::class, 'updateWeeklyHolidays'])->name('weekly-holidays.update');
 
-            Route::get('teachers', [AcademicMasterController::class, 'teachers'])->name('teachers');
-            Route::post('teachers', [AcademicMasterController::class, 'storeTeacher'])->name('teachers.store');
-            Route::put('teachers/{teacher}', [AcademicMasterController::class, 'updateTeacher'])->name('teachers.update');
-            Route::delete('teachers/{teacher}', [AcademicMasterController::class, 'destroyTeacher'])->name('teachers.destroy');
-            Route::get('teachers/template', [AcademicMasterController::class, 'downloadTeacherCsvTemplate'])->name('teachers.template');
-            Route::post('teachers/import', [AcademicMasterController::class, 'importTeachersCsv'])->name('teachers.import');
+            Route::get('students', [StudentManagementController::class, 'students'])->name('students');
+            Route::post('students', [StudentManagementController::class, 'storeStudent'])->name('students.store');
+            Route::put('students/{student}', [StudentManagementController::class, 'updateStudent'])->name('students.update');
+            Route::delete('students/{student}', [StudentManagementController::class, 'destroyStudent'])->name('students.destroy');
+            Route::get('students/export', [StudentManagementController::class, 'exportStudentsCsv'])->name('students.export');
+            Route::get('students/template', [StudentManagementController::class, 'downloadStudentCsvTemplate'])->name('students.template');
+            Route::post('students/import', [StudentManagementController::class, 'importStudentsCsv'])->name('students.import');
+            Route::post('students/bulk-assign-class', [StudentManagementController::class, 'bulkAssignClass'])->name('students.bulk-assign-class');
+
+            Route::get('teachers', [TeacherManagementController::class, 'teachers'])->name('teachers');
+            Route::post('teachers', [TeacherManagementController::class, 'storeTeacher'])->name('teachers.store');
+            Route::put('teachers/{teacher}', [TeacherManagementController::class, 'updateTeacher'])->name('teachers.update');
+            Route::delete('teachers/{teacher}', [TeacherManagementController::class, 'destroyTeacher'])->name('teachers.destroy');
+            Route::get('teachers/template', [TeacherManagementController::class, 'downloadTeacherCsvTemplate'])->name('teachers.template');
+            Route::post('teachers/import', [TeacherManagementController::class, 'importTeachersCsv'])->name('teachers.import');
         });
 
-        // Presensi & BK (Guru, Wali Kelas, Super Admin)
-        Route::middleware('role:super-admin|guru|wali-kelas')->prefix('academic')->name('academic.')->group(function () {
+        // Presensi, Surat Izin & BK (Guru, Wali Kelas, Operator, Super Admin)
+        Route::middleware('role:super-admin|guru|wali-kelas|operator')->prefix('academic')->name('academic.')->group(function () {
+            Route::get('my-schedule', [TeacherAttendanceController::class, 'mySchedule'])->name('my-schedule');
             Route::get('attendance', [AttendanceController::class, 'index'])->name('attendance');
             Route::post('attendance', [AttendanceController::class, 'store'])->name('attendance.store');
+            Route::get('leaves', [LeaveRequestController::class, 'index'])->name('leaves');
+            Route::post('teacher-leave-requests', [LeaveRequestController::class, 'storeTeacher'])->name('teacher-leave-requests.store');
+            Route::patch('teacher-leave-requests/{teacherLeaveRequest}', [LeaveRequestController::class, 'reviewTeacher'])->name('teacher-leave-requests.review');
+            Route::patch('leave-requests/{leaveRequest}', [LeaveRequestController::class, 'review'])->name('leave-requests.review');
+
+            Route::get('teacher-attendance', [TeacherAttendanceController::class, 'index'])->name('teacher-attendance');
+            Route::post('teacher-attendance', [TeacherAttendanceController::class, 'store'])->name('teacher-attendance.store');
 
             Route::get('discipline', [DisciplineController::class, 'index'])->name('discipline');
             Route::post('discipline/rules', [DisciplineController::class, 'storeRule'])->name('discipline.rules.store');
@@ -121,13 +140,31 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::delete('discipline/records/{record}', [DisciplineController::class, 'destroyRecord'])->name('discipline.records.destroy');
         });
 
-        // Keuangan & SPP (QRIS Statis)
-        Route::middleware('role:super-admin|operator')->prefix('finance')->name('finance.')->group(function () {
+        // Keuangan, RAB & Laporan (Super Admin, Bendahara, Operator)
+        Route::middleware('role:super-admin|bendahara|operator')->prefix('finance')->name('finance.')->group(function () {
             Route::get('/', [FinanceController::class, 'index'])->name('index');
             Route::get('export', [FinanceController::class, 'exportCsv'])->name('export');
+            Route::get('report/export', [FinanceController::class, 'exportReportCsv'])->name('report.export');
             Route::post('invoices/generate', [FinanceController::class, 'generateInvoices'])->name('invoices.generate');
             Route::post('invoices/{invoice}/confirm', [FinanceController::class, 'confirmPayment'])->name('invoices.confirm');
             Route::delete('invoices/{invoice}', [FinanceController::class, 'destroyInvoice'])->name('invoices.destroy');
+
+            Route::post('budgets', [FinanceController::class, 'storeBudgetPlan'])->name('budgets.store');
+            Route::patch('budgets/{budgetPlan}/approve', [FinanceController::class, 'approveBudgetPlan'])->name('budgets.approve');
+            Route::delete('budgets/{budgetPlan}', [FinanceController::class, 'destroyBudgetPlan'])->name('budgets.destroy');
+
+            Route::post('transactions', [FinanceController::class, 'storeTransaction'])->name('transactions.store');
+            Route::delete('transactions/{transaction}', [FinanceController::class, 'destroyTransaction'])->name('transactions.destroy');
+        });
+
+        // Perpustakaan Internal (Super Admin & Pustakawan)
+        Route::middleware('role:super-admin|pustakawan')->prefix('library')->name('library.')->group(function () {
+            Route::get('/', [LibraryController::class, 'index'])->name('index');
+            Route::post('books', [LibraryController::class, 'storeBook'])->name('books.store');
+            Route::put('books/{book}', [LibraryController::class, 'updateBook'])->name('books.update');
+            Route::delete('books/{book}', [LibraryController::class, 'destroyBook'])->name('books.destroy');
+            Route::post('loans', [LibraryController::class, 'storeLoan'])->name('loans.store');
+            Route::patch('loans/{loan}/return', [LibraryController::class, 'returnLoan'])->name('loans.return');
         });
 
         // Panitia PPDB (Super Admin & Panitia PPDB)

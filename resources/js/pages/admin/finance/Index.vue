@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { Check, Download, MessageCircle, Plus, Receipt, Search, Trash2, X } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import FinanceRabTab from '@/components/admin/finance/FinanceRabTab.vue';
+import FinanceReportTab from '@/components/admin/finance/FinanceReportTab.vue';
 import AppModal from '@/components/AppModal.vue';
 import AppTable, { type TableColumn } from '@/components/AppTable.vue';
 import PageHeaderActions from '@/components/PageHeaderActions.vue';
@@ -21,6 +23,7 @@ defineOptions({
 });
 
 const props = defineProps<{
+    initialTab?: string;
     invoices: {
         data: Array<{
             id: number;
@@ -36,13 +39,60 @@ const props = defineProps<{
         links?: PaginationLink[];
     };
     classes: Array<{ id: number; name: string }>;
+    students?: Array<{ id: number; nis: string; user?: { name: string } }>;
+    academicYears?: Array<{ id: number; name: string; semester: string; is_active: boolean }>;
+    selectedYearId?: number | null;
+    budgetPlans?: Array<{
+        id: number;
+        code: string;
+        title: string;
+        type: 'income' | 'expense';
+        category: string;
+        planned_amount: number;
+        realized_amount?: number | null;
+        status: string;
+        notes: string | null;
+    }>;
+    transactions?: Array<{
+        id: number;
+        type: 'income' | 'expense';
+        category: string;
+        title: string;
+        amount: number;
+        transaction_date: string;
+        reference_number: string | null;
+        proof_path: string | null;
+        payment_id: number | null;
+        budget_plan?: { code: string; title: string } | null;
+    }>;
+    report?: {
+        total_income: number;
+        total_expense: number;
+        net_balance: number;
+        planned_income: number;
+        planned_expense: number;
+        monthly: Array<{ month: string; income: number; expense: number }>;
+    };
     summary: { total_paid: number; total_unpaid: number; pending_verification: number; paid_count?: number; unpaid_count?: number };
     filters?: { status?: string; search?: string };
 }>();
 
 type FinanceInvoice = (typeof props.invoices.data)[number];
 
+const activeTab = ref<'invoices' | 'rab' | 'report'>(
+    (['invoices', 'rab', 'report'].includes(props.initialTab ?? '') ? props.initialTab : 'invoices') as 'invoices' | 'rab' | 'report',
+);
+watch(
+    () => props.initialTab,
+    (val) => {
+        if (val && ['invoices', 'rab', 'report'].includes(val)) {
+            activeTab.value = val as typeof activeTab.value;
+        }
+    },
+);
 const showModal = ref(false);
+const showBudgetModal = ref(false);
+const showTransactionModal = ref(false);
 const receiptInvoice = ref<FinanceInvoice | null>(null);
 const rejectModalInvoiceId = ref<number | null>(null);
 const rejectionReason = ref('');
@@ -60,12 +110,55 @@ const applyFilter = () => {
 };
 
 const form = useForm({
-    class_id: '',
+    student_id: '' as number | '',
+    class_id: '' as number | '',
     title: defaultSppTitle,
     type: 'spp',
     amount: 250000,
     due_date: '',
 });
+
+const budgetForm = useForm({
+    academic_year_id: props.selectedYearId ?? props.academicYears?.[0]?.id ?? ('' as number | ''),
+    code: '',
+    title: '',
+    type: 'expense' as 'income' | 'expense',
+    category: 'operasional',
+    planned_amount: 0,
+    notes: '',
+});
+
+const transactionForm = useForm({
+    academic_year_id: props.selectedYearId ?? props.academicYears?.[0]?.id ?? ('' as number | ''),
+    budget_plan_id: '' as number | '',
+    type: 'expense' as 'income' | 'expense',
+    category: 'operasional',
+    title: '',
+    amount: 0,
+    transaction_date: new Date().toISOString().slice(0, 10),
+    reference_number: '',
+    notes: '',
+    proof_file: null as File | null,
+});
+
+const submitBudget = () => {
+    budgetForm.post('/admin/finance/budgets', {
+        onSuccess: () => {
+            budgetForm.reset('code', 'title', 'planned_amount', 'notes');
+            showBudgetModal.value = false;
+        },
+    });
+};
+
+const submitTransaction = () => {
+    transactionForm.post('/admin/finance/transactions', {
+        forceFormData: true,
+        onSuccess: () => {
+            transactionForm.reset('title', 'amount', 'reference_number', 'notes', 'proof_file');
+            showTransactionModal.value = false;
+        },
+    });
+};
 
 const generate = () => {
     form.post('/admin/finance/invoices/generate', {
@@ -151,25 +244,43 @@ const stats = computed<StatItem[]>(() => [
 
     <PageHeaderActions>
         <a
-            href="/admin/finance/export"
+            :href="activeTab === 'invoices' ? '/admin/finance/export' : '/admin/finance/report/export'"
             class="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-xs font-medium hover:bg-muted"
         >
             <Download class="h-3.5 w-3.5" /> Export
         </a>
         <button
+            v-if="activeTab === 'invoices'"
             type="button"
             class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3 text-xs font-medium text-background hover:opacity-90"
             @click="showModal = true"
         >
             <Plus class="h-3.5 w-3.5" /> Buat Tagihan
         </button>
+        <template v-else-if="activeTab === 'rab'">
+            <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-medium hover:bg-muted"
+                @click="showBudgetModal = true"
+            >
+                <Plus class="h-3.5 w-3.5" /> Pos RAB
+            </button>
+            <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3 text-xs font-medium text-background hover:opacity-90"
+                @click="showTransactionModal = true"
+            >
+                <Plus class="h-3.5 w-3.5" /> Catat Realisasi
+            </button>
+        </template>
     </PageHeaderActions>
 
     <div class="flex w-full flex-1 flex-col divide-y divide-border">
 
-        <!-- Horizontal KPI Rail -->
-        <StatsRail :items="stats" />
+        <!-- Horizontal KPI Rail (khusus tab Tagihan & Biaya) -->
+        <StatsRail v-if="activeTab === 'invoices'" :items="stats" />
 
+        <template v-if="activeTab === 'invoices'">
         <form class="flex flex-col gap-2 bg-card px-4 py-3 sm:flex-row sm:items-center sm:px-6" @submit.prevent="applyFilter">
             <div class="relative flex-1">
                 <Search class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -273,6 +384,21 @@ const stats = computed<StatItem[]>(() => [
             </template>
         </AppTable>
         <Pagination :links="invoices.links" />
+        </template>
+
+        <!-- Tab 2: RAB & Realisasi -->
+        <FinanceRabTab
+            v-else-if="activeTab === 'rab'"
+            :academic-years="academicYears"
+            :selected-year-id="selectedYearId"
+            :budget-plans="budgetPlans"
+            :transactions="transactions"
+            :status-filter="statusFilter"
+            :search-query="searchQuery"
+        />
+
+        <!-- Tab 3: Laporan Keuangan -->
+        <FinanceReportTab v-else :report="report" />
     </div>
 
     <!-- Modal Buat Tagihan Massal -->
@@ -284,19 +410,28 @@ const stats = computed<StatItem[]>(() => [
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
                 <div>
+                    <label for="inv-student" class="mb-1 block text-xs font-medium">Siswa Tertentu (Opsional)</label>
+                    <select id="inv-student" v-model="form.student_id" class="h-9 w-full rounded-lg border bg-background px-3 text-sm">
+                        <option value="">-- Sesuai Target Kelas / Semua --</option>
+                        <option v-for="s in students" :key="s.id" :value="s.id">{{ s.nis }} - {{ s.user?.name }}</option>
+                    </select>
+                </div>
+                <div>
                     <label for="inv-class" class="mb-1 block text-xs font-medium">Target Kelas</label>
-                    <select id="inv-class" v-model="form.class_id" class="h-9 w-full rounded-lg border bg-background px-3 text-sm">
+                    <select id="inv-class" v-model="form.class_id" :disabled="Boolean(form.student_id)" class="h-9 w-full rounded-lg border bg-background px-3 text-sm disabled:opacity-50">
                         <option value="">Semua Siswa Aktif</option>
                         <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }}</option>
                     </select>
                 </div>
                 <div>
-                    <label for="inv-type" class="mb-1 block text-xs font-medium">Jenis</label>
+                    <label for="inv-type" class="mb-1 block text-xs font-medium">Jenis Biaya</label>
                     <select id="inv-type" v-model="form.type" class="h-9 w-full rounded-lg border bg-background px-3 text-sm">
                         <option value="spp">SPP Bulanan</option>
+                        <option value="sumbangan">Sumbangan / Infaq</option>
                         <option value="gedung">Uang Gedung</option>
                         <option value="seragam">Seragam</option>
                         <option value="kegiatan">Kegiatan</option>
+                        <option value="lainnya">Lainnya</option>
                     </select>
                 </div>
                 <div>
@@ -346,6 +481,61 @@ const stats = computed<StatItem[]>(() => [
                 <button type="button" class="h-9 rounded-lg bg-destructive px-4 text-xs font-medium text-white" @click="confirmDeleteInvoice">Hapus</button>
             </div>
         </div>
+    </AppModal>
+
+    <!-- Modal Tambah Pos RAB -->
+    <AppModal :open="showBudgetModal" title="Tambah Pos Anggaran (RAB)" @close="showBudgetModal = false">
+        <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="submitBudget">
+            <select v-model="budgetForm.academic_year_id" required class="h-9 rounded-lg border bg-background px-3 text-sm sm:col-span-2">
+                <option v-for="y in academicYears" :key="y.id" :value="y.id">{{ y.name }} ({{ y.semester }})</option>
+            </select>
+            <input v-model="budgetForm.code" type="text" placeholder="Kode Pos (RAB-01)" required class="h-9 rounded-lg border bg-background px-3 font-mono text-sm" />
+            <select v-model="budgetForm.type" class="h-9 rounded-lg border bg-background px-3 text-sm">
+                <option value="expense">Belanja / Pengeluaran</option>
+                <option value="income">Pendapatan</option>
+            </select>
+            <input v-model="budgetForm.title" type="text" placeholder="Uraian Pos Anggaran" required class="h-9 rounded-lg border bg-background px-3 text-sm sm:col-span-2" />
+            <select v-model="budgetForm.category" class="h-9 rounded-lg border bg-background px-3 text-sm">
+                <option value="operasional">Operasional</option>
+                <option value="bos">Dana BOS</option>
+                <option value="komite">Komite / SPP</option>
+                <option value="sarpras">Sarana Prasarana</option>
+                <option value="kegiatan">Kegiatan Siswa</option>
+                <option value="gaji_honor">Gaji / Honor</option>
+                <option value="lainnya">Lainnya</option>
+            </select>
+            <input v-model="budgetForm.planned_amount" type="number" min="0" placeholder="Pagu Anggaran (Rp)" required class="h-9 rounded-lg border bg-background px-3 font-mono text-sm" />
+            <div class="flex justify-end gap-2 pt-2 sm:col-span-2">
+                <button type="button" class="h-9 rounded-lg border px-4 text-xs font-medium" @click="showBudgetModal = false">Batal</button>
+                <button type="submit" :disabled="budgetForm.processing" class="h-9 rounded-lg bg-foreground px-4 text-xs font-medium text-background">Simpan</button>
+            </div>
+        </form>
+    </AppModal>
+
+    <!-- Modal Catat Realisasi Transaksi -->
+    <AppModal :open="showTransactionModal" title="Catat Realisasi Keuangan" @close="showTransactionModal = false">
+        <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="submitTransaction">
+            <select v-model="transactionForm.type" class="h-9 rounded-lg border bg-background px-3 text-sm">
+                <option value="expense">Pengeluaran</option>
+                <option value="income">Pemasukan Lainnya</option>
+            </select>
+            <input v-model="transactionForm.transaction_date" type="date" required class="h-9 rounded-lg border bg-background px-3 text-sm" />
+            <select v-model="transactionForm.budget_plan_id" class="h-9 rounded-lg border bg-background px-3 text-sm sm:col-span-2">
+                <option value="">-- Tanpa Tautan Pos RAB --</option>
+                <option v-for="bp in budgetPlans" :key="bp.id" :value="bp.id">{{ bp.code }} - {{ bp.title }}</option>
+            </select>
+            <input v-model="transactionForm.title" type="text" placeholder="Uraian Transaksi" required class="h-9 rounded-lg border bg-background px-3 text-sm sm:col-span-2" />
+            <input v-model="transactionForm.amount" type="number" min="1" placeholder="Nominal (Rp)" required class="h-9 rounded-lg border bg-background px-3 font-mono text-sm" />
+            <input v-model="transactionForm.reference_number" type="text" placeholder="No. Kwitansi / Nota (Opsional)" class="h-9 rounded-lg border bg-background px-3 font-mono text-sm" />
+            <div class="sm:col-span-2">
+                <label class="mb-1 block text-xs font-medium">Bukti Nota / Kwitansi (Opsional)</label>
+                <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-xs" @change="(e) => (transactionForm.proof_file = (e.target as HTMLInputElement).files?.[0] ?? null)" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2 sm:col-span-2">
+                <button type="button" class="h-9 rounded-lg border px-4 text-xs font-medium" @click="showTransactionModal = false">Batal</button>
+                <button type="submit" :disabled="transactionForm.processing" class="h-9 rounded-lg bg-foreground px-4 text-xs font-medium text-background">Simpan</button>
+            </div>
+        </form>
     </AppModal>
 
     <!-- Modal Kuitansi Pembayaran Lunas -->

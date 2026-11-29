@@ -1,2 +1,2 @@
 npm run build
-php artisan test tests/Feature/PrematureAuditFixesTest.php
+php artisan test tests/Feature/PrematureAuditFixesTest.php tests/Feature/AcademicFinanceLibraryExpansionTest.php

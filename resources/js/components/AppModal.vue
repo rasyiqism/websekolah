@@ -75,7 +75,7 @@ onBeforeUnmount(() => {
         ref="dialogRef"
         :aria-labelledby="titleId"
         closedby="any"
-        class="m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto bg-card p-0 text-foreground shadow-xl max-sm:fixed max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:rounded-t-2xl sm:m-auto sm:rounded-xl sm:border"
+        class="m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto bg-card p-0 text-foreground shadow-xl backdrop:bg-black/50 backdrop:backdrop-blur-[1px] max-sm:fixed max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:rounded-t-2xl sm:m-auto sm:rounded-xl sm:border"
         :class="maxWidthClass"
         @cancel="onCancel"
         @pointerdown="onPointerDown"
@@ -93,7 +93,7 @@ onBeforeUnmount(() => {
                 <X class="h-4 w-4" aria-hidden="true" />
             </button>
         </div>
-        <div class="p-5">
+        <div class="p-5 max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
             <slot />
         </div>
     </dialog>
